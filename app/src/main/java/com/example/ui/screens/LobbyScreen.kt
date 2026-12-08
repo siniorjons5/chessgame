@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Radar
@@ -91,6 +92,7 @@ fun LobbyScreen(
     onSelectBoardTheme: (Int) -> Unit,
     onRefreshNetwork: () -> Unit,
     onBotSetupClick: () -> Unit,
+    onBotVsBotClick: () -> Unit,
     onHostWifiClick: () -> Unit,
     onJoinWifiClick: () -> Unit,
     onLocalPassPlayClick: () -> Unit
@@ -225,6 +227,21 @@ fun LobbyScreen(
                     badgeText = "Elo ${uiState.playerElo}",
                     testTag = "play_vs_bot_button",
                     onClick = onBotSetupClick
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                LobbyActionCard(
+                    title = stringResource(R.string.bot_vs_bot_title),
+                    subtitle = stringResource(R.string.bot_vs_bot_subtitle),
+                    icon = Icons.Default.CompareArrows,
+                    accentColor = JadeEmerald,
+                    containerBrush = Brush.horizontalGradient(
+                        colors = listOf(Color(0xFF1A2923), Color(0xFF2C2218))
+                    ),
+                    badgeText = "آرنا ربات‌ها",
+                    testTag = "bot_vs_bot_button",
+                    onClick = onBotVsBotClick
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))

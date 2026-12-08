@@ -9,6 +9,10 @@ import com.example.bot.adaptive.AdaptiveMoveResponsePolicy
 import com.example.bot.adaptive.BotDifficultyMode
 import com.example.bot.adaptive.MoveQualityAssessment
 import com.example.bot.adaptive.MoveQualityEvaluator
+import com.example.bot.arena.ArenaBotConfig
+import com.example.bot.arena.ArenaMatchPreset
+import com.example.bot.arena.BotArenaPolicy
+import com.example.bot.arena.BotVsBotTelemetry
 import com.example.bot.core.BotEngineId
 import com.example.bot.core.BotEngineRegistry
 import com.example.bot.core.BotMoveRequest
@@ -51,6 +55,7 @@ enum class AppScreen {
     HOST_WIFI,
     JOIN_WIFI,
     BOT_SETUP,
+    BOT_VS_BOT_SETUP,
     GAME
 }
 
@@ -58,7 +63,8 @@ enum class GameMode {
     WIFI_HOST,
     WIFI_GUEST,
     LOCAL_PASS_AND_PLAY,
-    VS_BOT
+    VS_BOT,
+    BOT_VS_BOT
 }
 
 enum class ColorPreference {
@@ -153,7 +159,21 @@ data class ChessUiState(
     val uciLimitStrengthEnabled: Boolean = false,
     val uciTargetElo: Int = 1800,
     val maxSafeThreads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8),
-    val stockfishDiagnosticNote: String? = null
+    val stockfishDiagnosticNote: String? = null,
+    // Bot vs Bot Arena State
+    val whiteBotConfig: ArenaBotConfig = BotArenaPolicy.defaultWhiteConfig(
+        stockfishAvailable = false,
+        maxSafeThreads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
+    ),
+    val blackBotConfig: ArenaBotConfig = BotArenaPolicy.defaultBlackConfig(
+        stockfishAvailable = false,
+        maxSafeThreads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
+    ),
+    val botMatchPacingMs: Long = 500L,
+    val isBotMatchPaused: Boolean = false,
+    val botMatchTelemetry: BotVsBotTelemetry? = null,
+    val arenaWhiteName: String = "Kotlin · سطح ۶",
+    val arenaBlackName: String = "Kotlin · سطح ۸"
 ) {
     val activeBoardPalette: BoardPalette
         get() = BoardThemes[boardThemeIndex.coerceIn(0, BoardThemes.lastIndex)]
@@ -164,10 +184,14 @@ data class ChessUiState(
     val isBotGame: Boolean
         get() = gameMode == GameMode.VS_BOT
 
+    val isBotVsBotGame: Boolean
+        get() = gameMode == GameMode.BOT_VS_BOT
+
     val canLocalPlayerMoveNow: Boolean
         get() = !boardState.status.isGameOver &&
             !opponentDisconnected &&
             !isBotThinking &&
+            !isBotVsBotGame &&
             (gameMode == GameMode.LOCAL_PASS_AND_PLAY || boardState.turn == localPlayerColor)
 
     val threatenedSquares: Set<Square>
@@ -193,10 +217,19 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         ChessLocalRepository(db.playerProfileDao(), db.botGameHistoryDao())
     }
 
+    private val initialStockfishAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+    private val initialMaxSafeThreads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
+    private val initialWhiteArena = BotArenaPolicy.defaultWhiteConfig(initialStockfishAvailable, initialMaxSafeThreads)
+    private val initialBlackArena = BotArenaPolicy.defaultBlackConfig(initialStockfishAvailable, initialMaxSafeThreads)
+
     private val _uiState = MutableStateFlow(
         ChessUiState(
-            isStockfishAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI),
-            stockfishDiagnosticNote = engineRegistry.stockfishDiagnosticReason()
+            isStockfishAvailable = initialStockfishAvailable,
+            stockfishDiagnosticNote = engineRegistry.stockfishDiagnosticReason(),
+            whiteBotConfig = initialWhiteArena,
+            blackBotConfig = initialBlackArena,
+            arenaWhiteName = initialWhiteArena.displayLabel(initialStockfishAvailable),
+            arenaBlackName = initialBlackArena.displayLabel(initialStockfishAvailable)
         )
     )
     val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
@@ -445,7 +478,175 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     fun openBotSetupScreen() {
         cancelBotThinking()
         wifiManager.stopAll(emitDisconnect = false)
-        _uiState.update { it.copy(screen = AppScreen.BOT_SETUP, opponentDisconnected = false) }
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.BOT_SETUP,
+                opponentDisconnected = false,
+                isBotMatchPaused = false
+            )
+        }
+    }
+
+    fun openBotVsBotSetupScreen() {
+        cancelBotThinking()
+        stopClock()
+        wifiManager.stopAll(emitDisconnect = false)
+        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+        val diagNote = engineRegistry.stockfishDiagnosticReason()
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.BOT_VS_BOT_SETUP,
+                opponentDisconnected = false,
+                isBotMatchPaused = false,
+                isStockfishAvailable = sfAvailable,
+                stockfishDiagnosticNote = diagNote,
+                arenaWhiteName = it.whiteBotConfig.displayLabel(sfAvailable),
+                arenaBlackName = it.blackBotConfig.displayLabel(sfAvailable)
+            )
+        }
+    }
+
+    fun updateWhiteBotConfig(transform: (ArenaBotConfig) -> ArenaBotConfig) {
+        val current = _uiState.value
+        val updated = transform(current.whiteBotConfig).clamped(current.maxSafeThreads)
+        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+        val diagNote = engineRegistry.stockfishDiagnosticReason()
+        if (updated.engineId == BotEngineId.STOCKFISH_JNI && !sfAvailable && current.whiteBotConfig.engineId != BotEngineId.STOCKFISH_JNI) {
+            showToast(diagNote ?: "Stockfish 17 در دسترس نیست؛ موتور Kotlin برای سفید اجرا می‌شود")
+        }
+        _uiState.update {
+            it.copy(
+                whiteBotConfig = updated,
+                isStockfishAvailable = sfAvailable,
+                stockfishDiagnosticNote = diagNote,
+                arenaWhiteName = updated.displayLabel(sfAvailable)
+            )
+        }
+    }
+
+    fun updateBlackBotConfig(transform: (ArenaBotConfig) -> ArenaBotConfig) {
+        val current = _uiState.value
+        val updated = transform(current.blackBotConfig).clamped(current.maxSafeThreads)
+        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+        val diagNote = engineRegistry.stockfishDiagnosticReason()
+        if (updated.engineId == BotEngineId.STOCKFISH_JNI && !sfAvailable && current.blackBotConfig.engineId != BotEngineId.STOCKFISH_JNI) {
+            showToast(diagNote ?: "Stockfish 17 در دسترس نیست؛ موتور Kotlin برای سیاه اجرا می‌شود")
+        }
+        _uiState.update {
+            it.copy(
+                blackBotConfig = updated,
+                isStockfishAvailable = sfAvailable,
+                stockfishDiagnosticNote = diagNote,
+                arenaBlackName = updated.displayLabel(sfAvailable)
+            )
+        }
+    }
+
+    fun swapArenaBotConfigs() {
+        _uiState.update { state ->
+            val newWhite = state.blackBotConfig
+            val newBlack = state.whiteBotConfig
+            state.copy(
+                whiteBotConfig = newWhite,
+                blackBotConfig = newBlack,
+                arenaWhiteName = newWhite.displayLabel(state.isStockfishAvailable),
+                arenaBlackName = newBlack.displayLabel(state.isStockfishAvailable)
+            )
+        }
+        showToast("تنظیمات ربات سفید و سیاه جابه‌جا شد")
+    }
+
+    fun applyArenaPreset(preset: ArenaMatchPreset) {
+        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+        val maxSafe = _uiState.value.maxSafeThreads
+        val (whiteCfg, blackCfg) = BotArenaPolicy.applyPreset(preset, sfAvailable, maxSafe)
+        _uiState.update {
+            it.copy(
+                isStockfishAvailable = sfAvailable,
+                whiteBotConfig = whiteCfg,
+                blackBotConfig = blackCfg,
+                arenaWhiteName = whiteCfg.displayLabel(sfAvailable),
+                arenaBlackName = blackCfg.displayLabel(sfAvailable)
+            )
+        }
+        showToast("پیش‌تنظیم «${preset.titleFa}» اعمال شد")
+    }
+
+    fun updateBotMatchPacingMs(ms: Long) {
+        _uiState.update { it.copy(botMatchPacingMs = ms.coerceIn(100L, 3000L)) }
+    }
+
+    fun startBotVsBotMatch() {
+        cancelBotThinking()
+        stopClock()
+        wifiManager.stopAll(emitDisconnect = false)
+
+        val state = _uiState.value
+        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+        val timeMs = state.timeControlSeconds * 1000L
+        val whiteLabel = state.whiteBotConfig.displayLabel(sfAvailable)
+        val blackLabel = state.blackBotConfig.displayLabel(sfAvailable)
+        val requestedSfUnavailable = !sfAvailable &&
+            (state.whiteBotConfig.engineId == BotEngineId.STOCKFISH_JNI || state.blackBotConfig.engineId == BotEngineId.STOCKFISH_JNI)
+
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.GAME,
+                gameMode = GameMode.BOT_VS_BOT,
+                localPlayerColor = PieceColor.WHITE,
+                boardFlipped = false,
+                boardState = ChessEngine.initialState(),
+                selectedSquare = null,
+                legalMovesForSelected = emptyList(),
+                pendingPromotion = null,
+                whiteTimeMs = timeMs,
+                blackTimeMs = timeMs,
+                incomingOffer = null,
+                opponentDisconnected = false,
+                chatMessages = emptyList(),
+                unreadChatCount = 0,
+                latestChat = null,
+                latestSticker = null,
+                waitingForOfferResponse = false,
+                isBotThinking = false,
+                isBotMatchPaused = false,
+                lastMoveAssessment = null,
+                botMatchTelemetry = null,
+                isStockfishAvailable = sfAvailable,
+                arenaWhiteName = whiteLabel,
+                arenaBlackName = blackLabel
+            )
+        }
+
+        if (requestedSfUnavailable) {
+            showToast("موتور Stockfish 17 روی این دستگاه در دسترس نیست — جایگزینی خودکار با Kotlin انجام شد")
+        }
+
+        startClockIfNeeded()
+        launchBotVsBotLoop(singleStep = false)
+    }
+
+    fun toggleBotVsBotPause() {
+        val state = _uiState.value
+        if (!state.isBotVsBotGame || state.boardState.status.isGameOver) return
+
+        if (state.isBotMatchPaused) {
+            _uiState.update { it.copy(isBotMatchPaused = false) }
+            launchBotVsBotLoop(singleStep = false)
+        } else {
+            _uiState.update { it.copy(isBotMatchPaused = true) }
+            cancelBotThinking()
+            showToast("مسابقه دو ربات متوقف موقت شد")
+        }
+    }
+
+    fun stepBotVsBotSingleMove() {
+        val state = _uiState.value
+        if (!state.isBotVsBotGame || state.boardState.status.isGameOver) return
+        if (!state.isBotMatchPaused) {
+            _uiState.update { it.copy(isBotMatchPaused = true) }
+        }
+        launchBotVsBotLoop(singleStep = true)
     }
 
     fun rescanRooms() {
@@ -589,7 +790,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 latestChat = null,
                 latestSticker = null,
                 isBotThinking = false,
-                lastMoveAssessment = null
+                isBotMatchPaused = false,
+                lastMoveAssessment = null,
+                botMatchTelemetry = null
             )
         }
     }
@@ -878,6 +1081,135 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun launchBotVsBotLoop(singleStep: Boolean) {
+        cancelBotThinking()
+        botThinkingJob = viewModelScope.launch(Dispatchers.Default) {
+            var fallbackNotified = false
+            while (isActive) {
+                val snapshot = _uiState.value
+                if (!snapshot.isBotVsBotGame ||
+                    snapshot.screen != AppScreen.GAME ||
+                    snapshot.boardState.status.isGameOver ||
+                    (!singleStep && snapshot.isBotMatchPaused)
+                ) {
+                    _uiState.update { it.copy(isBotThinking = false) }
+                    break
+                }
+
+                val currentBoard = snapshot.boardState
+                val moverColor = currentBoard.turn
+                val activeConfig = if (moverColor == PieceColor.WHITE) {
+                    snapshot.whiteBotConfig
+                } else {
+                    snapshot.blackBotConfig
+                }
+
+                _uiState.update { it.copy(isBotThinking = true) }
+
+                val resolved = engineRegistry.resolveEngine(activeConfig.engineId)
+                var activeEngine = resolved.engine
+                val moveRequest = BotMoveRequest(
+                    boardState = currentBoard,
+                    profile = activeConfig.toResponseProfile(),
+                    nativeOptions = activeConfig.toNativeOptions()
+                )
+
+                val turnStartMs = System.currentTimeMillis()
+                var result = activeEngine.findBestMove(moveRequest)
+
+                if (result == null && isActive && activeEngine.engineId == BotEngineId.STOCKFISH_JNI) {
+                    val sfStillAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+                    val diag = engineRegistry.stockfishDiagnosticReason()
+                    _uiState.update {
+                        it.copy(
+                            isStockfishAvailable = sfStillAvailable,
+                            stockfishDiagnosticNote = diag,
+                            arenaWhiteName = it.whiteBotConfig.displayLabel(sfStillAvailable),
+                            arenaBlackName = it.blackBotConfig.displayLabel(sfStillAvailable)
+                        )
+                    }
+                    if (!fallbackNotified) {
+                        fallbackNotified = true
+                        showToast(diag ?: "Stockfish 17 پاسخ نداد؛ موتور Kotlin جایگزین شد")
+                    }
+                    activeEngine = engineRegistry.fallbackKotlinEngine
+                    result = activeEngine.findBestMove(moveRequest)
+                }
+
+                if (!isActive) {
+                    _uiState.update { it.copy(isBotThinking = false) }
+                    break
+                }
+
+                val latest = _uiState.value
+                if (!latest.isBotVsBotGame ||
+                    latest.screen != AppScreen.GAME ||
+                    latest.boardState != currentBoard ||
+                    (!singleStep && latest.isBotMatchPaused)
+                ) {
+                    _uiState.update { it.copy(isBotThinking = false) }
+                    break
+                }
+
+                val chosenMove = result?.selectedMove ?: ChessEngine.allLegalMoves(currentBoard).firstOrNull()
+                if (chosenMove == null) {
+                    _uiState.update { it.copy(isBotThinking = false) }
+                    break
+                }
+
+                val nextBoard = ChessEngine.applyMove(
+                    state = currentBoard,
+                    from = chosenMove.from,
+                    to = chosenMove.to,
+                    promotion = chosenMove.promotion
+                )
+                if (nextBoard == null) {
+                    _uiState.update { it.copy(isBotThinking = false) }
+                    break
+                }
+
+                val elapsedMs = result?.elapsedMs ?: (System.currentTimeMillis() - turnStartMs).coerceAtLeast(1L)
+                val notation = nextBoard.history.lastOrNull()?.notation ?: "${chosenMove.from.toAlgebraic()}${chosenMove.to.toAlgebraic()}"
+                val whiteEvalCp = BotArenaPolicy.normalizeWhiteEvalCp(moverColor, result?.evalCp ?: 0)
+                val telemetry = BotVsBotTelemetry(
+                    moverColor = moverColor,
+                    engineLabel = activeConfig.displayLabel(activeEngine.engineId == BotEngineId.STOCKFISH_JNI),
+                    moveNotation = notation,
+                    whiteEvalCp = whiteEvalCp,
+                    depthReached = result?.depthReached ?: 0,
+                    nodesSearched = result?.nodesSearched ?: 0L,
+                    elapsedMs = elapsedMs,
+                    fromOpeningBook = result?.fromOpeningBook ?: false
+                )
+
+                playMoveSoundForBoard(nextBoard)
+                _uiState.update {
+                    it.copy(
+                        boardState = nextBoard,
+                        isBotThinking = false,
+                        botMatchTelemetry = telemetry,
+                        selectedSquare = null,
+                        legalMovesForSelected = emptyList()
+                    )
+                }
+
+                if (nextBoard.status.isGameOver) {
+                    stopClock()
+                    _uiState.update { it.copy(isBotMatchPaused = false, isBotThinking = false) }
+                    break
+                }
+
+                if (singleStep) {
+                    _uiState.update { it.copy(isBotMatchPaused = true, isBotThinking = false) }
+                    break
+                }
+
+                val pacingDelay = _uiState.value.botMatchPacingMs.coerceIn(100L, 3000L)
+                delay(pacingDelay)
+            }
+        }
+    }
+
     private fun finalizeBotGameIfNeeded(status: GameStatus) {
         val state = _uiState.value
         if (!state.isBotGame || currentBotGameRecorded || !status.isGameOver) return
@@ -1043,6 +1375,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             state.isBotGame -> startBotGame()
+            state.isBotVsBotGame -> startBotVsBotMatch()
             else -> startLocalPassAndPlay()
         }
     }
@@ -1380,7 +1713,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 lastTick = now
 
                 val current = _uiState.value
-                if (current.screen != AppScreen.GAME || current.boardState.status.isGameOver || current.opponentDisconnected) {
+                if (current.screen != AppScreen.GAME ||
+                    current.boardState.status.isGameOver ||
+                    current.opponentDisconnected ||
+                    (current.isBotVsBotGame && current.isBotMatchPaused)
+                ) {
                     continue
                 }
                 if (current.boardState.history.isEmpty()) continue

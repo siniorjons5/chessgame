@@ -43,8 +43,12 @@ import androidx.compose.material.icons.filled.GppGood
 import androidx.compose.material.icons.filled.GppMaybe
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.ScreenRotationAlt
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -80,12 +84,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.bot.arena.ArenaBotConfig
 import com.example.chess.ChessPiece
 import com.example.chess.GameStatus
 import com.example.chess.MoveRecord
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
+import com.example.ui.components.BotVsBotLiveControlsDialog
 import com.example.ui.components.ChatAndStickersDialog
 import com.example.ui.components.ChessBoardView
 import com.example.ui.components.ChessPieceIcon
@@ -128,11 +134,18 @@ fun GameScreen(
     onSendChatMessage: (String) -> Unit,
     onSendSticker: (String) -> Unit,
     onMarkChatRead: () -> Unit,
+    onToggleBotVsBotPause: () -> Unit = {},
+    onStepBotVsBotMove: () -> Unit = {},
+    onUpdateArenaWhiteConfig: ((ArenaBotConfig) -> ArenaBotConfig) -> Unit = {},
+    onUpdateArenaBlackConfig: ((ArenaBotConfig) -> ArenaBotConfig) -> Unit = {},
+    onSwapArenaConfigs: () -> Unit = {},
+    onUpdateArenaPacingMs: (Long) -> Unit = {},
     onExitToLobby: () -> Unit
 ) {
     var showResignConfirm by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showChatDialog by remember { mutableStateOf(false) }
+    var showLiveArenaSettings by remember { mutableStateOf(false) }
 
     val handleExitRequest = {
         if (!uiState.boardState.status.isGameOver && !uiState.opponentDisconnected) {
@@ -148,11 +161,13 @@ fun GameScreen(
     val bottomColor = topColor.opposite
 
     val whitePlayerName = when {
+        uiState.isBotVsBotGame -> uiState.arenaWhiteName
         !uiState.isWifiGame -> uiState.playerName.ifBlank { "بازیکن سفید" }
         uiState.localPlayerColor == PieceColor.WHITE -> uiState.playerName.ifBlank { "شما" }
         else -> uiState.opponentName
     }
     val blackPlayerName = when {
+        uiState.isBotVsBotGame -> uiState.arenaBlackName
         !uiState.isWifiGame -> uiState.opponentName.ifBlank { "بازیکن سیاه" }
         uiState.localPlayerColor == PieceColor.BLACK -> uiState.playerName.ifBlank { "شما" }
         else -> uiState.opponentName
@@ -247,6 +262,15 @@ fun GameScreen(
                                 onRematch = onRematch,
                                 onExit = onExitToLobby
                             )
+                        } else if (uiState.isBotVsBotGame) {
+                            BotVsBotActionBar(
+                                uiState = uiState,
+                                onTogglePause = onToggleBotVsBotPause,
+                                onStepMove = onStepBotVsBotMove,
+                                onOpenLiveSettings = { showLiveArenaSettings = true },
+                                onFlipBoard = onFlipBoard,
+                                onRestartMatch = onRematch
+                            )
                         } else {
                             GameActionBar(
                                 uiState = uiState,
@@ -340,6 +364,15 @@ fun GameScreen(
                                     opponentDisconnected = uiState.opponentDisconnected,
                                     onRematch = onRematch,
                                     onExit = onExitToLobby
+                                )
+                            } else if (uiState.isBotVsBotGame) {
+                                BotVsBotActionBar(
+                                    uiState = uiState,
+                                    onTogglePause = onToggleBotVsBotPause,
+                                    onStepMove = onStepBotVsBotMove,
+                                    onOpenLiveSettings = { showLiveArenaSettings = true },
+                                    onFlipBoard = onFlipBoard,
+                                    onRestartMatch = onRematch
                                 )
                             } else {
                                 GameActionBar(
@@ -542,6 +575,18 @@ fun GameScreen(
             }
         )
     }
+
+    // Live Bot vs Bot Mid-Match Tuning Dialog
+    if (showLiveArenaSettings && uiState.isBotVsBotGame) {
+        BotVsBotLiveControlsDialog(
+            uiState = uiState,
+            onUpdateWhiteConfig = onUpdateArenaWhiteConfig,
+            onUpdateBlackConfig = onUpdateArenaBlackConfig,
+            onSwapConfigs = onSwapArenaConfigs,
+            onUpdatePacingMs = onUpdateArenaPacingMs,
+            onDismiss = { showLiveArenaSettings = false }
+        )
+    }
 }
 
 @Composable
@@ -590,6 +635,10 @@ private fun GameHeaderBar(
             uiState.opponentDisconnected -> "اتصال قطع شد"
             uiState.boardState.status is GameStatus.Check -> stringResource(R.string.check_status)
             uiState.boardState.status.isGameOver -> "پایان بازی"
+            uiState.isBotVsBotGame && uiState.isBotMatchPaused -> "مسابقه متوقف"
+            uiState.isBotVsBotGame && uiState.isBotThinking -> {
+                if (uiState.boardState.turn == PieceColor.WHITE) "سفید در حال تفکر…" else "سیاه در حال تفکر…"
+            }
             uiState.isBotThinking -> "ربات در حال تفکر…"
             uiState.isBotGame && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
             isWifi && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
@@ -740,6 +789,8 @@ private fun StatusAndHistoryStrip(uiState: ChessUiState) {
                     )
                 }
             }
+        } else if (uiState.isBotVsBotGame) {
+            BotVsBotTelemetryStrip(uiState = uiState)
         }
 
         Surface(
@@ -980,6 +1031,174 @@ private fun GameActionBar(
                 tint = RubyCrimson,
                 testTag = "action_resign_button",
                 onClick = onResign
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotVsBotTelemetryStrip(uiState: ChessUiState) {
+    val telemetry = uiState.botMatchTelemetry
+    val whiteFraction = telemetry?.whiteAdvantageFraction() ?: 0.5f
+
+    Surface(
+        color = WalnutElevated,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, AntiqueGold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .testTag("bot_vs_bot_telemetry_strip")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (telemetry != null) {
+                    val moverText = if (telemetry.moverColor == PieceColor.WHITE) "سفید" else "سیاه"
+                    val depthText = if (telemetry.fromOpeningBook) {
+                        "کتاب گشایش"
+                    } else {
+                        "عمق ${telemetry.depthReached} • ${telemetry.elapsedMs}ms"
+                    }
+                    Text(
+                        text = "$moverText: ${telemetry.moveNotation} ($depthText)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarmIvory,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        val scoreColor = when {
+                            telemetry.whiteEvalCp >= 80 -> AntiqueGoldLight
+                            telemetry.whiteEvalCp <= -80 -> JadeEmerald
+                            else -> WarmIvoryMuted
+                        }
+                        Text(
+                            text = "Eval ${telemetry.formattedScore()}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = scoreColor
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "آرنا مسابقه دو ربات آماده است",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarmIvoryMuted
+                    )
+                    Text(
+                        text = if (uiState.isBotMatchPaused) "متوقف" else "در حال اجرا",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (uiState.isBotMatchPaused) AntiqueGoldLight else JadeEmerald,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Mini White vs Black evaluation advantage bar (LTR: White left, Black right)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF1A1512))
+                        .border(0.5.dp, WalnutOutline, RoundedCornerShape(50))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(whiteFraction.coerceIn(0.05f, 0.95f))
+                            .background(Color(0xFFF3E2C5))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight((1f - whiteFraction).coerceIn(0.05f, 0.95f))
+                            .background(Color(0xFF231D1A))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotVsBotActionBar(
+    uiState: ChessUiState,
+    onTogglePause: () -> Unit,
+    onStepMove: () -> Unit,
+    onOpenLiveSettings: () -> Unit,
+    onFlipBoard: () -> Unit,
+    onRestartMatch: () -> Unit
+) {
+    Surface(
+        color = WalnutSurface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, AntiqueGold.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GameControlButton(
+                icon = if (uiState.isBotMatchPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                label = if (uiState.isBotMatchPaused) "ادامه" else "توقف",
+                enabled = true,
+                tint = if (uiState.isBotMatchPaused) JadeEmerald else AntiqueGoldLight,
+                testTag = "arena_pause_resume_button",
+                onClick = onTogglePause
+            )
+
+            GameControlButton(
+                icon = Icons.Default.SkipNext,
+                label = "یک حرکت",
+                enabled = !uiState.isBotThinking,
+                tint = WarmIvory,
+                testTag = "arena_step_move_button",
+                onClick = onStepMove
+            )
+
+            GameControlButton(
+                icon = Icons.Default.Tune,
+                label = "تنظیمات",
+                enabled = true,
+                tint = AntiqueGold,
+                testTag = "arena_live_settings_button",
+                onClick = onOpenLiveSettings
+            )
+
+            GameControlButton(
+                icon = Icons.Default.ScreenRotationAlt,
+                label = "چرخش",
+                enabled = true,
+                tint = WarmIvoryMuted,
+                testTag = "action_flip_button",
+                onClick = onFlipBoard
+            )
+
+            GameControlButton(
+                icon = Icons.Default.Replay,
+                label = "از نو",
+                enabled = true,
+                tint = JadeEmerald,
+                testTag = "arena_restart_button",
+                onClick = onRestartMatch
             )
         }
     }

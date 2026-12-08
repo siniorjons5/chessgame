@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.screens.BotSetupScreen
+import com.example.ui.screens.BotVsBotSetupScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HostWifiScreen
 import com.example.ui.screens.JoinWifiScreen
@@ -49,6 +50,7 @@ fun WifiChessApp(
                     onSelectBoardTheme = viewModel::selectBoardTheme,
                     onRefreshNetwork = viewModel::refreshNetworkStatus,
                     onBotSetupClick = viewModel::openBotSetupScreen,
+                    onBotVsBotClick = viewModel::openBotVsBotSetupScreen,
                     onHostWifiClick = viewModel::openHostWifiScreen,
                     onJoinWifiClick = viewModel::openJoinWifiScreen,
                     onLocalPassPlayClick = viewModel::startLocalPassAndPlay
@@ -90,6 +92,18 @@ fun WifiChessApp(
                     onBack = viewModel::navigateBackToLobby
                 )
 
+                AppScreen.BOT_VS_BOT_SETUP -> BotVsBotSetupScreen(
+                    uiState = uiState,
+                    onUpdateWhiteConfig = viewModel::updateWhiteBotConfig,
+                    onUpdateBlackConfig = viewModel::updateBlackBotConfig,
+                    onSwapConfigs = viewModel::swapArenaBotConfigs,
+                    onApplyPreset = viewModel::applyArenaPreset,
+                    onUpdatePacingMs = viewModel::updateBotMatchPacingMs,
+                    onSelectTimeControl = viewModel::updateTimeControl,
+                    onStartMatch = viewModel::startBotVsBotMatch,
+                    onBack = viewModel::navigateBackToLobby
+                )
+
                 AppScreen.GAME -> GameScreen(
                     uiState = uiState,
                     onSquareTapped = viewModel::onSquareTapped,
@@ -107,6 +121,12 @@ fun WifiChessApp(
                     onSendChatMessage = viewModel::sendChatMessage,
                     onSendSticker = viewModel::sendSticker,
                     onMarkChatRead = viewModel::markChatRead,
+                    onToggleBotVsBotPause = viewModel::toggleBotVsBotPause,
+                    onStepBotVsBotMove = viewModel::stepBotVsBotSingleMove,
+                    onUpdateArenaWhiteConfig = viewModel::updateWhiteBotConfig,
+                    onUpdateArenaBlackConfig = viewModel::updateBlackBotConfig,
+                    onSwapArenaConfigs = viewModel::swapArenaBotConfigs,
+                    onUpdateArenaPacingMs = viewModel::updateBotMatchPacingMs,
                     onExitToLobby = viewModel::navigateBackToLobby
                 )
             }
