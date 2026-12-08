@@ -79,9 +79,13 @@ fun WifiChessApp(
                     onResign = viewModel::resignGame,
                     onFlipBoard = viewModel::flipBoard,
                     onCycleTheme = viewModel::cycleBoardTheme,
+                    onToggleSound = viewModel::toggleSound,
+                    onToggleThreatHighlights = viewModel::toggleThreatHighlights,
                     onRematch = viewModel::requestRematch,
                     onRespondOffer = viewModel::respondToIncomingOffer,
-                    onSendQuickChat = viewModel::sendQuickChat,
+                    onSendChatMessage = viewModel::sendChatMessage,
+                    onSendSticker = viewModel::sendSticker,
+                    onMarkChatRead = viewModel::markChatRead,
                     onExitToLobby = viewModel::navigateBackToLobby
                 )
             }

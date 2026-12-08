@@ -26,6 +26,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -39,6 +44,18 @@ import com.example.chess.Square
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.BoardPalette
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val SelectedGreenFill = Color(0x6627C96F)
+private val SelectedGreenBorder = Color(0xEE2ECC71)
+private val ThreatenedRedFill = Color(0x52E53935)
+private val ThreatenedRedBorder = Color(0xEEE53935)
+private val MoveArrowColor = Color(0xCCF5B83D)
+private val MoveArrowOutline = Color(0x99382205)
 
 @Composable
 fun ChessBoardView(
@@ -47,6 +64,7 @@ fun ChessBoardView(
     flipped: Boolean,
     selectedSquare: Square?,
     legalMoves: List<ChessMove>,
+    threatenedSquares: Set<Square>,
     interactive: Boolean,
     onSquareClick: (Square) -> Unit,
     modifier: Modifier = Modifier
@@ -88,6 +106,7 @@ fun ChessBoardView(
                                 val isLegalTarget = square in legalTargets
                                 val isLastMoveSq = lastMove?.from == square || lastMove?.to == square
                                 val isKingCheck = boardState.kingInCheckSquare == square
+                                val isThreatened = square in threatenedSquares && !isSelected
 
                                 val baseColor = when {
                                     isLastMoveSq && isLight -> palette.lastMoveLight
@@ -100,6 +119,12 @@ fun ChessBoardView(
                                     palette.darkSquare.copy(alpha = 0.85f)
                                 } else {
                                     palette.lightSquare.copy(alpha = 0.85f)
+                                }
+
+                                val pieceVisualState = when {
+                                    isSelected -> PieceVisualState.SELECTED_GREEN
+                                    isKingCheck || isThreatened -> PieceVisualState.THREATENED_RED
+                                    else -> PieceVisualState.NORMAL
                                 }
 
                                 Box(
@@ -117,12 +142,23 @@ fun ChessBoardView(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    // Selected square tint
+                                    // Selected square vivid green highlight & frame
                                     if (isSelected) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .background(palette.selectedHighlight)
+                                                .background(SelectedGreenFill)
+                                                .border(2.2.dp, SelectedGreenBorder)
+                                        )
+                                    }
+
+                                    // Threatened piece crimson danger aura & border
+                                    if (isThreatened && !isKingCheck) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(ThreatenedRedFill)
+                                                .border(2.dp, ThreatenedRedBorder)
                                         )
                                     }
 
@@ -133,11 +169,11 @@ fun ChessBoardView(
                                                 brush = Brush.radialGradient(
                                                     colors = listOf(
                                                         palette.checkGlow,
-                                                        palette.checkGlow.copy(alpha = 0.45f),
+                                                        palette.checkGlow.copy(alpha = 0.50f),
                                                         Color.Transparent
                                                     ),
                                                     center = Offset(size.width / 2f, size.height / 2f),
-                                                    radius = size.maxDimension * 0.72f
+                                                    radius = size.maxDimension * 0.78f
                                                 )
                                             )
                                         }
@@ -175,7 +211,8 @@ fun ChessBoardView(
                                     if (piece != null) {
                                         ChessPieceIcon(
                                             piece = piece,
-                                            size = squareSize * 0.86f
+                                            size = squareSize * 0.86f,
+                                            visualState = pieceVisualState
                                         )
                                     }
 
@@ -184,17 +221,15 @@ fun ChessBoardView(
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             val center = Offset(size.width / 2f, size.height / 2f)
                                             if (piece != null) {
-                                                // Capture ring around enemy piece
                                                 drawCircle(
-                                                    color = palette.legalDot,
+                                                    color = SelectedGreenBorder.copy(alpha = 0.85f),
                                                     radius = size.minDimension * 0.44f,
                                                     center = center,
                                                     style = Stroke(width = size.minDimension * 0.095f)
                                                 )
                                             } else {
-                                                // Quiet move center dot
                                                 drawCircle(
-                                                    color = palette.legalDot,
+                                                    color = SelectedGreenBorder.copy(alpha = 0.82f),
                                                     radius = size.minDimension * 0.165f,
                                                     center = center
                                                 )
@@ -206,7 +241,138 @@ fun ChessBoardView(
                         }
                     }
                 }
+
+                // Last Move Path Arrow Overlay (non-interactive Canvas drawn cleanly over squares)
+                if (lastMove != null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawLastMovePath(
+                            move = lastMove,
+                            flipped = flipped
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+private fun DrawScope.drawLastMovePath(
+    move: ChessMove,
+    flipped: Boolean
+) {
+    val cellW = size.width / 8f
+    val cellH = size.height / 8f
+
+    fun squareCenter(sq: Square): Offset {
+        val vRow = if (flipped) 7 - sq.row else sq.row
+        val vCol = if (flipped) 7 - sq.col else sq.col
+        return Offset(
+            x = (vCol + 0.5f) * cellW,
+            y = (vRow + 0.5f) * cellH
+        )
+    }
+
+    val start = squareCenter(move.from)
+    val end = squareCenter(move.to)
+    val strokeWidth = cellW * 0.14f
+    val outlineWidth = strokeWidth + cellW * 0.055f
+
+    val dr = abs(move.to.row - move.from.row)
+    val dc = abs(move.to.col - move.from.col)
+    val isKnightMove = (dr == 2 && dc == 1) || (dr == 1 && dc == 2)
+
+    val headLen = cellW * 0.34f
+    val headSpread = PI / 5.5
+
+    if (isKnightMove) {
+        // Draw crisp L-shaped knight trajectory path
+        val elbow = if (dr == 2) {
+            Offset(start.x, end.y)
+        } else {
+            Offset(end.x, start.y)
+        }
+        val angle = atan2((end.y - elbow.y).toDouble(), (end.x - elbow.x).toDouble())
+        val shaftEnd = Offset(
+            x = end.x - (cos(angle) * headLen * 0.65).toFloat(),
+            y = end.y - (sin(angle) * headLen * 0.65).toFloat()
+        )
+        val path = Path().apply {
+            moveTo(start.x, start.y)
+            lineTo(elbow.x, elbow.y)
+            lineTo(shaftEnd.x, shaftEnd.y)
+        }
+        drawPath(
+            path = path,
+            color = MoveArrowOutline,
+            style = Stroke(width = outlineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = path,
+            color = MoveArrowColor,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawArrowHead(end, angle, headLen, headSpread)
+    } else {
+        // Direct line path with origin ring & arrowhead
+        val angle = atan2((end.y - start.y).toDouble(), (end.x - start.x).toDouble())
+        val shaftStart = Offset(
+            x = start.x + (cos(angle) * cellW * 0.18).toFloat(),
+            y = start.y + (sin(angle) * cellW * 0.18).toFloat()
+        )
+        val shaftEnd = Offset(
+            x = end.x - (cos(angle) * headLen * 0.65).toFloat(),
+            y = end.y - (sin(angle) * headLen * 0.65).toFloat()
+        )
+        drawLine(
+            color = MoveArrowOutline,
+            start = shaftStart,
+            end = shaftEnd,
+            strokeWidth = outlineWidth,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = MoveArrowColor,
+            start = shaftStart,
+            end = shaftEnd,
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+        drawArrowHead(end, angle, headLen, headSpread)
+    }
+
+    // Subtle origin anchor dot
+    drawCircle(
+        color = MoveArrowOutline,
+        radius = cellW * 0.13f,
+        center = start
+    )
+    drawCircle(
+        color = MoveArrowColor,
+        radius = cellW * 0.095f,
+        center = start
+    )
+}
+
+private fun DrawScope.drawArrowHead(
+    tip: Offset,
+    angle: Double,
+    headLen: Float,
+    spread: Double
+) {
+    val p1 = Offset(
+        x = tip.x - (cos(angle - spread) * headLen).toFloat(),
+        y = tip.y - (sin(angle - spread) * headLen).toFloat()
+    )
+    val p2 = Offset(
+        x = tip.x - (cos(angle + spread) * headLen).toFloat(),
+        y = tip.y - (sin(angle + spread) * headLen).toFloat()
+    )
+    val headPath = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(p1.x, p1.y)
+        lineTo(p2.x, p2.y)
+        close()
+    }
+    drawPath(headPath, color = MoveArrowOutline, style = Stroke(width = 3.5f, join = StrokeJoin.Round))
+    drawPath(headPath, color = MoveArrowColor, style = Fill)
 }

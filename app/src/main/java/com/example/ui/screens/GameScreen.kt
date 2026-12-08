@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,13 +15,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,8 +35,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.GppGood
+import androidx.compose.material.icons.filled.GppMaybe
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Replay
@@ -79,6 +85,7 @@ import com.example.chess.MoveRecord
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
+import com.example.ui.components.ChatAndStickersDialog
 import com.example.ui.components.ChessBoardView
 import com.example.ui.components.ChessPieceIcon
 import com.example.ui.components.pieceTypeFa
@@ -102,14 +109,6 @@ import com.example.viewmodel.IncomingOffer
 import com.example.viewmodel.PendingPromotion
 import java.util.Locale
 
-private val QuickChatPhrases = listOf(
-    "سلام! بازی خوبی داشته باشیم",
-    "حرکت فوق‌العاده‌ای بود!",
-    "کمی صبر کن دارم فکر می‌کنم",
-    "کیش قشنگی بود!",
-    "خسته نباشی، دست بعدی؟"
-)
-
 @Composable
 fun GameScreen(
     uiState: ChessUiState,
@@ -121,14 +120,18 @@ fun GameScreen(
     onResign: () -> Unit,
     onFlipBoard: () -> Unit,
     onCycleTheme: () -> Unit,
+    onToggleSound: () -> Unit,
+    onToggleThreatHighlights: () -> Unit,
     onRematch: () -> Unit,
     onRespondOffer: (Boolean) -> Unit,
-    onSendQuickChat: (String) -> Unit,
+    onSendChatMessage: (String) -> Unit,
+    onSendSticker: (String) -> Unit,
+    onMarkChatRead: () -> Unit,
     onExitToLobby: () -> Unit
 ) {
     var showResignConfirm by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
-    var showQuickChatDialog by remember { mutableStateOf(false) }
+    var showChatDialog by remember { mutableStateOf(false) }
 
     val handleExitRequest = {
         if (!uiState.boardState.status.isGameOver && !uiState.opponentDisconnected) {
@@ -158,6 +161,7 @@ fun GameScreen(
     val bottomName = if (bottomColor == PieceColor.WHITE) whitePlayerName else blackPlayerName
 
     val materialBalance = uiState.boardState.materialBalance()
+    val threatenedSquares = uiState.threatenedSquares
 
     Box(
         modifier = Modifier
@@ -169,7 +173,6 @@ fun GameScreen(
             val isWideLandscape = maxWidth >= 680.dp && maxWidth > maxHeight
 
             if (isWideLandscape) {
-                // Canonical Tablet / Landscape Split Layout
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -190,6 +193,7 @@ fun GameScreen(
                             flipped = uiState.boardFlipped,
                             selectedSquare = uiState.selectedSquare,
                             legalMoves = uiState.legalMovesForSelected,
+                            threatenedSquares = threatenedSquares,
                             interactive = uiState.canLocalPlayerMoveNow,
                             onSquareClick = onSquareTapped,
                             modifier = Modifier.fillMaxHeight(0.95f)
@@ -204,6 +208,9 @@ fun GameScreen(
                     ) {
                         GameHeaderBar(
                             uiState = uiState,
+                            threatCount = threatenedSquares.size,
+                            onToggleSound = onToggleSound,
+                            onToggleThreatHighlights = onToggleThreatHighlights,
                             onCycleTheme = onCycleTheme,
                             onBackClick = handleExitRequest
                         )
@@ -244,7 +251,10 @@ fun GameScreen(
                                 uiState = uiState,
                                 onUndo = onUndo,
                                 onOfferDraw = onOfferDraw,
-                                onQuickChat = { showQuickChatDialog = true },
+                                onOpenChat = {
+                                    onMarkChatRead()
+                                    showChatDialog = true
+                                },
                                 onFlipBoard = onFlipBoard,
                                 onResign = { showResignConfirm = true }
                             )
@@ -252,7 +262,6 @@ fun GameScreen(
                     }
                 }
             } else {
-                // Portrait Handheld Layout
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -267,6 +276,9 @@ fun GameScreen(
                     ) {
                         GameHeaderBar(
                             uiState = uiState,
+                            threatCount = threatenedSquares.size,
+                            onToggleSound = onToggleSound,
+                            onToggleThreatHighlights = onToggleThreatHighlights,
                             onCycleTheme = onCycleTheme,
                             onBackClick = handleExitRequest
                         )
@@ -299,6 +311,7 @@ fun GameScreen(
                                 flipped = uiState.boardFlipped,
                                 selectedSquare = uiState.selectedSquare,
                                 legalMoves = uiState.legalMovesForSelected,
+                                threatenedSquares = threatenedSquares,
                                 interactive = uiState.canLocalPlayerMoveNow,
                                 onSquareClick = onSquareTapped,
                                 modifier = Modifier.fillMaxWidth()
@@ -332,7 +345,10 @@ fun GameScreen(
                                     uiState = uiState,
                                     onUndo = onUndo,
                                     onOfferDraw = onOfferDraw,
-                                    onQuickChat = { showQuickChatDialog = true },
+                                    onOpenChat = {
+                                        onMarkChatRead()
+                                        showChatDialog = true
+                                    },
                                     onFlipBoard = onFlipBoard,
                                     onResign = { showResignConfirm = true }
                                 )
@@ -343,7 +359,45 @@ fun GameScreen(
             }
         }
 
-        // Floating Quick Chat Bubble or Status Toast
+        // Animated Sticker Pop-up Overlay
+        AnimatedVisibility(
+            visible = uiState.latestSticker != null,
+            enter = scaleIn() + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp)
+        ) {
+            uiState.latestSticker?.let { overlay ->
+                Surface(
+                    color = WalnutContainer.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(24.dp),
+                    shadowElevation = 14.dp,
+                    modifier = Modifier.border(2.dp, AntiqueGold, RoundedCornerShape(24.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 26.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(text = overlay.sticker.emoji, fontSize = 54.sp)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = overlay.sticker.labelFa,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AntiqueGoldLight,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = overlay.senderName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarmIvoryMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        // Floating Chat Bubble or Status Toast
         val overlayText = uiState.latestChat?.let { "${it.senderName}: ${it.text}" } ?: uiState.statusToast
         AnimatedVisibility(
             visible = overlayText != null,
@@ -351,7 +405,7 @@ fun GameScreen(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 64.dp, start = 20.dp, end = 20.dp)
+                .padding(top = 62.dp, start = 20.dp, end = 20.dp)
         ) {
             overlayText?.let { msg ->
                 Surface(
@@ -364,6 +418,8 @@ fun GameScreen(
                         text = msg,
                         style = MaterialTheme.typography.labelLarge,
                         color = WarmIvory,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     )
                 }
@@ -380,7 +436,7 @@ fun GameScreen(
         )
     }
 
-    // Incoming Wi-Fi Offer Dialog (Draw / Undo / Rematch)
+    // Incoming Wi-Fi Offer Dialog
     uiState.incomingOffer?.let { offer ->
         val (title, body) = when (offer) {
             IncomingOffer.DRAW -> stringResource(R.string.draw_offer_received_title) to stringResource(R.string.draw_offer_received_body)
@@ -472,41 +528,16 @@ fun GameScreen(
         )
     }
 
-    // Quick Chat Picker Dialog
-    if (showQuickChatDialog) {
-        AlertDialog(
-            onDismissRequest = { showQuickChatDialog = false },
-            containerColor = WalnutElevated,
-            title = { Text(stringResource(R.string.quick_chat), color = WarmIvory) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuickChatPhrases.forEachIndexed { idx, phrase ->
-                        Surface(
-                            color = WalnutContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onSendQuickChat(phrase)
-                                    showQuickChatDialog = false
-                                }
-                                .testTag("quick_chat_phrase_$idx")
-                        ) {
-                            Text(
-                                text = phrase,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = WarmIvory,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showQuickChatDialog = false }) {
-                    Text("بستن", color = WarmIvoryMuted)
-                }
+    // Chat Input & Stickers Dialog
+    if (showChatDialog) {
+        ChatAndStickersDialog(
+            messages = uiState.chatMessages,
+            isWifiGame = uiState.isWifiGame,
+            onSendMessage = onSendChatMessage,
+            onSendSticker = onSendSticker,
+            onDismiss = {
+                onMarkChatRead()
+                showChatDialog = false
             }
         )
     }
@@ -515,6 +546,9 @@ fun GameScreen(
 @Composable
 private fun GameHeaderBar(
     uiState: ChessUiState,
+    threatCount: Int,
+    onToggleSound: () -> Unit,
+    onToggleThreatHighlights: () -> Unit,
     onCycleTheme: () -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -538,7 +572,7 @@ private fun GameHeaderBar(
             )
         }
 
-        // Connection / Turn Pill
+        // Turn / Status Pill
         val isWifi = uiState.isWifiGame
         val pillBg = when {
             uiState.opponentDisconnected -> RubyContainer
@@ -567,7 +601,7 @@ private fun GameHeaderBar(
             modifier = Modifier.border(1.dp, pillBorder.copy(alpha = 0.7f), RoundedCornerShape(50))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isWifi) {
@@ -575,9 +609,9 @@ private fun GameHeaderBar(
                         imageVector = if (uiState.opponentDisconnected) Icons.Default.WifiOff else Icons.Default.Wifi,
                         contentDescription = null,
                         tint = if (uiState.opponentDisconnected) RubyCrimson else JadeEmerald,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                 }
                 Text(
                     text = turnHeadline,
@@ -588,17 +622,53 @@ private fun GameHeaderBar(
             }
         }
 
-        IconButton(
-            onClick = onCycleTheme,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("cycle_board_theme_button")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Palette,
-                contentDescription = stringResource(R.string.board_theme),
-                tint = AntiqueGold
-            )
+        // Quick Toggles: Threat Warning, Sound, Board Theme
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onToggleThreatHighlights,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("toggle_threat_highlight_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    val hasDanger = uiState.showThreatHighlights && threatCount > 0
+                    Icon(
+                        imageVector = if (hasDanger) Icons.Default.GppMaybe else Icons.Default.GppGood,
+                        contentDescription = "نمایش مهره‌های در خطر",
+                        tint = when {
+                            hasDanger -> RubyCrimson
+                            uiState.showThreatHighlights -> JadeEmerald
+                            else -> WarmIvoryMuted.copy(alpha = 0.45f)
+                        }
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onToggleSound,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("toggle_sound_button")
+            ) {
+                Icon(
+                    imageVector = if (uiState.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                    contentDescription = "صدای حرکات",
+                    tint = if (uiState.soundEnabled) AntiqueGold else WarmIvoryMuted.copy(alpha = 0.45f)
+                )
+            }
+
+            IconButton(
+                onClick = onCycleTheme,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("cycle_board_theme_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Palette,
+                    contentDescription = stringResource(R.string.board_theme),
+                    tint = AntiqueGoldLight
+                )
+            }
         }
     }
 }
@@ -696,7 +766,6 @@ private fun PlayerHudBar(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Color medallion
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -726,7 +795,6 @@ private fun PlayerHudBar(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                // Captured pieces row + advantage badge
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -791,7 +859,7 @@ private fun GameActionBar(
     uiState: ChessUiState,
     onUndo: () -> Unit,
     onOfferDraw: () -> Unit,
-    onQuickChat: () -> Unit,
+    onOpenChat: () -> Unit,
     onFlipBoard: () -> Unit,
     onResign: () -> Unit
 ) {
@@ -805,13 +873,13 @@ private fun GameActionBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             GameControlButton(
                 icon = Icons.AutoMirrored.Filled.Undo,
-                label = stringResource(R.string.undo_move),
+                label = "بازگشت",
                 enabled = uiState.boardState.previousState != null && !uiState.waitingForOfferResponse,
                 testTag = "action_undo_button",
                 onClick = onUndo
@@ -825,16 +893,17 @@ private fun GameActionBar(
                 onClick = onOfferDraw
             )
 
-            if (uiState.isWifiGame) {
-                GameControlButton(
-                    icon = Icons.Default.ChatBubbleOutline,
-                    label = "پیام",
-                    enabled = !uiState.opponentDisconnected,
-                    tint = JadeEmerald,
-                    testTag = "action_chat_button",
-                    onClick = onQuickChat
-                )
-            } else {
+            GameControlButton(
+                icon = Icons.Default.ChatBubbleOutline,
+                label = "پیام",
+                enabled = !uiState.opponentDisconnected,
+                tint = JadeEmerald,
+                badgeCount = uiState.unreadChatCount,
+                testTag = "action_chat_button",
+                onClick = onOpenChat
+            )
+
+            if (!uiState.isWifiGame) {
                 GameControlButton(
                     icon = Icons.Default.ScreenRotationAlt,
                     label = "چرخش",
@@ -863,6 +932,7 @@ private fun GameControlButton(
     label: String,
     enabled: Boolean,
     tint: Color = WarmIvory,
+    badgeCount: Int = 0,
     testTag: String,
     onClick: () -> Unit
 ) {
@@ -870,20 +940,39 @@ private fun GameControlButton(
     Column(
         modifier = Modifier
             .heightIn(min = 50.dp)
-            .widthIn(min = 64.dp)
+            .widthIn(min = 58.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = effectiveTint,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = effectiveTint,
+                modifier = Modifier.size(20.dp)
+            )
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 6.dp, y = (-5).dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(RubyCrimson),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = badgeCount.coerceAtMost(9).toString(),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = WarmIvory
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,

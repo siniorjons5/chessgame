@@ -98,4 +98,18 @@ class ChessEngineTest {
         val next = ChessEngine.applyMove(state, Square(1, 4), Square(1, 5))!!
         assertEquals(GameStatus.Stalemate, next.status)
     }
+
+    @Test
+    fun threatenedSquaresDetectsAttackedPieces() {
+        var state = ChessEngine.initialState()
+        // 1. e4 d5 -> White pawn on e4 (4,4) is attacked by Black pawn on d5 (3,3)
+        state = ChessEngine.applyMove(state, Square(6, 4), Square(4, 4))!!
+        state = ChessEngine.applyMove(state, Square(1, 3), Square(3, 3))!!
+
+        val whiteThreats = ChessEngine.threatenedSquares(state, PieceColor.WHITE)
+        assertTrue(Square(4, 4) in whiteThreats)
+
+        val blackThreats = ChessEngine.threatenedSquares(state, PieceColor.BLACK)
+        assertTrue(Square(3, 3) in blackThreats)
+    }
 }

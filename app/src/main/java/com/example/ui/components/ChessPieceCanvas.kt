@@ -21,11 +21,18 @@ import com.example.chess.ChessPiece
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 
+enum class PieceVisualState {
+    NORMAL,
+    SELECTED_GREEN,
+    THREATENED_RED
+}
+
 @Composable
 fun ChessPieceIcon(
     piece: ChessPiece,
     modifier: Modifier = Modifier,
-    size: Dp = 42.dp
+    size: Dp = 42.dp,
+    visualState: PieceVisualState = PieceVisualState.NORMAL
 ) {
     val pieceLabel = "${pieceColorFa(piece.color)} ${pieceTypeFa(piece.type)}"
     Canvas(
@@ -33,7 +40,7 @@ fun ChessPieceIcon(
             .size(size)
             .semantics { contentDescription = pieceLabel }
     ) {
-        drawChessPiece(piece)
+        drawChessPiece(piece, visualState)
     }
 }
 
@@ -51,28 +58,71 @@ fun pieceColorFa(color: PieceColor): String = when (color) {
     PieceColor.BLACK -> "سیاه"
 }
 
-fun DrawScope.drawChessPiece(piece: ChessPiece) {
+fun DrawScope.drawChessPiece(
+    piece: ChessPiece,
+    visualState: PieceVisualState = PieceVisualState.NORMAL
+) {
     val w = size.width
     val h = size.height
     val isWhite = piece.color == PieceColor.WHITE
 
-    val fillBrush = if (isWhite) {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFFFFFBF2), Color(0xFFF3E2C5), Color(0xFFD6B98C)),
-            start = Offset(w * 0.2f, h * 0.1f),
-            end = Offset(w * 0.85f, h * 0.92f)
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF473E38), Color(0xFF231D19), Color(0xFF0E0B09)),
-            start = Offset(w * 0.2f, h * 0.1f),
-            end = Offset(w * 0.85f, h * 0.92f)
-        )
+    val fillBrush = when (visualState) {
+        PieceVisualState.SELECTED_GREEN -> if (isWhite) {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFFE7FFF0), Color(0xFF9DF0BE), Color(0xFF39B972)),
+                start = Offset(w * 0.2f, h * 0.1f),
+                end = Offset(w * 0.85f, h * 0.92f)
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF28734A), Color(0xFF15472C), Color(0xFF0A2416)),
+                start = Offset(w * 0.2f, h * 0.1f),
+                end = Offset(w * 0.85f, h * 0.92f)
+            )
+        }
+
+        PieceVisualState.THREATENED_RED -> if (isWhite) {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFFFFE5E5), Color(0xFFFF9B9B), Color(0xFFDC3F45)),
+                start = Offset(w * 0.2f, h * 0.1f),
+                end = Offset(w * 0.85f, h * 0.92f)
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF8C252A), Color(0xFF521114), Color(0xFF290608)),
+                start = Offset(w * 0.2f, h * 0.1f),
+                end = Offset(w * 0.85f, h * 0.92f)
+            )
+        }
+
+        PieceVisualState.NORMAL -> if (isWhite) {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFFFFFBF2), Color(0xFFF3E2C5), Color(0xFFD6B98C)),
+                start = Offset(w * 0.2f, h * 0.1f),
+                end = Offset(w * 0.85f, h * 0.92f)
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF473E38), Color(0xFF231D19), Color(0xFF0E0B09)),
+                start = Offset(w * 0.2f, h * 0.1f),
+                end = Offset(w * 0.85f, h * 0.92f)
+            )
+        }
     }
 
-    val strokeColor = if (isWhite) Color(0xFF3E2918) else Color(0xFFE0B870)
-    val accentColor = if (isWhite) Color(0xFF9C7244) else Color(0xFFE7C582)
-    val strokeWidth = (w * 0.042f).coerceIn(1.2f, 3.2f)
+    val strokeColor = when (visualState) {
+        PieceVisualState.SELECTED_GREEN -> if (isWhite) Color(0xFF0D5930) else Color(0xFF5BF29F)
+        PieceVisualState.THREATENED_RED -> if (isWhite) Color(0xFF7D0E14) else Color(0xFFFF7A80)
+        PieceVisualState.NORMAL -> if (isWhite) Color(0xFF3E2918) else Color(0xFFE0B870)
+    }
+
+    val accentColor = when (visualState) {
+        PieceVisualState.SELECTED_GREEN -> Color(0xFF2ECC71)
+        PieceVisualState.THREATENED_RED -> Color(0xFFFF5252)
+        PieceVisualState.NORMAL -> if (isWhite) Color(0xFF9C7244) else Color(0xFFE7C582)
+    }
+
+    val strokeWidth = (w * 0.044f).coerceIn(1.3f, 3.4f)
     val strokeStyle = Stroke(
         width = strokeWidth,
         cap = StrokeCap.Round,

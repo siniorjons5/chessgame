@@ -430,6 +430,24 @@ object ChessEngine {
         return isSquareAttacked(board, kingSq, color.opposite)
     }
 
+    /**
+     * Returns all squares occupied by [color] that are currently attacked by the opponent.
+     */
+    fun threatenedSquares(state: BoardState, color: PieceColor): Set<Square> {
+        val threatened = mutableSetOf<Square>()
+        val attacker = color.opposite
+        for (idx in 0 until 64) {
+            val piece = state.board[idx]
+            if (piece != null && piece.color == color) {
+                val sq = Square.fromIndex(idx)
+                if (isSquareAttacked(state.board, sq, attacker)) {
+                    threatened.add(sq)
+                }
+            }
+        }
+        return threatened
+    }
+
     fun isSquareAttacked(board: List<ChessPiece?>, target: Square, byColor: PieceColor): Boolean {
         // Pawn attacks
         val pawnSourceRow = if (byColor == PieceColor.WHITE) target.row + 1 else target.row - 1

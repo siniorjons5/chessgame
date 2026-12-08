@@ -4,9 +4,12 @@ import android.app.Application
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.ChessSoundPlayer
 import com.example.chess.BoardState
 import com.example.chess.ChessEngine
 import com.example.chess.ChessMove
+import com.example.chess.ChessSticker
+import com.example.chess.ChessStickers
 import com.example.chess.GameStatus
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
@@ -59,9 +62,24 @@ enum class IncomingOffer {
     REMATCH
 }
 
+data class ChatMessageItem(
+    val id: Long,
+    val senderName: String,
+    val isFromMe: Boolean,
+    val text: String? = null,
+    val sticker: ChessSticker? = null,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
 data class QuickChatBubble(
     val senderName: String,
     val text: String,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class StickerOverlay(
+    val senderName: String,
+    val sticker: ChessSticker,
     val timestampMs: Long = System.currentTimeMillis()
 )
 
@@ -70,11 +88,13 @@ data class ChessUiState(
     val playerName: String = defaultDeviceDisplayName(),
     val opponentName: String = "حریف",
     val colorPreference: ColorPreference = ColorPreference.WHITE,
-    val timeControlSeconds: Int = 600, // 10 min default, 0 = unlimited
+    val timeControlSeconds: Int = 600,
     val gameMode: GameMode = GameMode.LOCAL_PASS_AND_PLAY,
     val localPlayerColor: PieceColor = PieceColor.WHITE,
     val boardFlipped: Boolean = false,
     val boardThemeIndex: Int = 0,
+    val soundEnabled: Boolean = true,
+    val showThreatHighlights: Boolean = true,
     val boardState: BoardState = ChessEngine.initialState(),
     val selectedSquare: Square? = null,
     val legalMovesForSelected: List<ChessMove> = emptyList(),
@@ -87,7 +107,10 @@ data class ChessUiState(
     val isLocalNetworkAvailable: Boolean = true,
     val incomingOffer: IncomingOffer? = null,
     val statusToast: String? = null,
+    val chatMessages: List<ChatMessageItem> = emptyList(),
+    val unreadChatCount: Int = 0,
     val latestChat: QuickChatBubble? = null,
+    val latestSticker: StickerOverlay? = null,
     val opponentDisconnected: Boolean = false,
     val waitingForOfferResponse: Boolean = false
 ) {
@@ -101,6 +124,17 @@ data class ChessUiState(
         get() = !boardState.status.isGameOver &&
             !opponentDisconnected &&
             (!isWifiGame || boardState.turn == localPlayerColor)
+
+    /**
+     * Squares containing the player's own pieces currently attacked by the opponent.
+     * In Wi-Fi mode, highlights your own pieces; in local Pass & Play, highlights the active turn's pieces.
+     */
+    val threatenedSquares: Set<Square>
+        get() {
+            if (!showThreatHighlights || boardState.status.isGameOver) return emptySet()
+            val watchedColor = if (isWifiGame) localPlayerColor else boardState.turn
+            return ChessEngine.threatenedSquares(boardState, watchedColor)
+        }
 }
 
 private fun defaultDeviceDisplayName(): String {
@@ -111,13 +145,16 @@ private fun defaultDeviceDisplayName(): String {
 class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     private val wifiManager = WifiChessManager(application.applicationContext)
+    private val soundPlayer = ChessSoundPlayer()
 
     private val _uiState = MutableStateFlow(ChessUiState())
     val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
 
     private var clockJob: Job? = null
     private var chatDismissJob: Job? = null
+    private var stickerDismissJob: Job? = null
     private var toastDismissJob: Job? = null
+    private var nextChatId = 1L
 
     init {
         refreshNetworkStatus()
@@ -126,7 +163,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             wifiManager.connectionState.collect { connState ->
                 _uiState.update { it.copy(connectionState = connState) }
                 if (connState is WifiConnectionState.Connected && !connState.isHost) {
-                    // Guest sends HELLO immediately upon TCP connection
                     wifiManager.sendMessage(
                         WifiMessage.Hello(playerName = _uiState.value.playerName.ifBlank { "مهمان" })
                     )
@@ -199,6 +235,21 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleSound() {
+        val nextEnabled = !_uiState.value.soundEnabled
+        _uiState.update { it.copy(soundEnabled = nextEnabled) }
+        if (nextEnabled) {
+            soundPlayer.playMove()
+        }
+        showToast(if (nextEnabled) "صدای حرکات فعال شد" else "صدای حرکات قطع شد")
+    }
+
+    fun toggleThreatHighlights() {
+        val nextEnabled = !_uiState.value.showThreatHighlights
+        _uiState.update { it.copy(showThreatHighlights = nextEnabled) }
+        showToast(if (nextEnabled) "نمایش مهره‌های در خطر فعال شد" else "نمایش مهره‌های در خطر خاموش شد")
+    }
+
     fun openHostWifiScreen() {
         refreshNetworkStatus()
         wifiManager.stopAll(emitDisconnect = false)
@@ -263,7 +314,10 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 blackTimeMs = timeMs,
                 incomingOffer = null,
                 opponentDisconnected = false,
+                chatMessages = emptyList(),
+                unreadChatCount = 0,
                 latestChat = null,
+                latestSticker = null,
                 waitingForOfferResponse = false
             )
         }
@@ -283,7 +337,10 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 incomingOffer = null,
                 opponentDisconnected = false,
                 waitingForOfferResponse = false,
-                latestChat = null
+                chatMessages = emptyList(),
+                unreadChatCount = 0,
+                latestChat = null,
+                latestSticker = null
             )
         }
     }
@@ -300,7 +357,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val board = state.boardState
         val selected = state.selectedSquare
 
-        // If tapping a legal destination for currently selected piece
         if (selected != null && state.legalMovesForSelected.any { it.to == square }) {
             if (ChessEngine.needsPromotion(board, selected, square)) {
                 _uiState.update {
@@ -318,7 +374,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Otherwise select own piece on tapped square
         val tappedPiece = board.pieceAt(square)
         if (tappedPiece != null && tappedPiece.color == board.turn) {
             if (selected == square) {
@@ -345,6 +400,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     private fun executeLocalMove(from: Square, to: Square, promotion: PieceType?) {
         val current = _uiState.value
         val nextBoard = ChessEngine.applyMove(current.boardState, from, to, promotion) ?: return
+
+        playMoveSoundForBoard(nextBoard)
 
         _uiState.update {
             it.copy(
@@ -374,6 +431,18 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun playMoveSoundForBoard(nextBoard: BoardState) {
+        if (!_uiState.value.soundEnabled) return
+        val lastRecord = nextBoard.history.lastOrNull()
+        when {
+            nextBoard.status.isGameOver -> soundPlayer.playGameOver()
+            nextBoard.status is GameStatus.Check -> soundPlayer.playCheck()
+            lastRecord?.move?.isCastleKingSide == true || lastRecord?.move?.isCastleQueenSide == true -> soundPlayer.playCastle()
+            lastRecord?.capturedPiece != null -> soundPlayer.playCapture()
+            else -> soundPlayer.playMove()
+        }
+    }
+
     fun resignGame() {
         val state = _uiState.value
         if (state.boardState.status.isGameOver) return
@@ -381,6 +450,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val resigningColor = if (state.isWifiGame) state.localPlayerColor else state.boardState.turn
         val winner = resigningColor.opposite
         stopClock()
+        if (state.soundEnabled) soundPlayer.playGameOver()
         _uiState.update {
             it.copy(
                 boardState = it.boardState.copy(status = GameStatus.Resigned(winner)),
@@ -481,18 +551,64 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendQuickChat(message: String) {
+    fun markChatRead() {
+        _uiState.update { it.copy(unreadChatCount = 0) }
+    }
+
+    fun sendChatMessage(rawText: String) {
+        val text = rawText.trim().take(160)
+        if (text.isEmpty()) return
         val state = _uiState.value
-        if (!state.isWifiGame || state.opponentDisconnected) return
-        wifiManager.sendMessage(WifiMessage.QuickChat(message))
-        showChatBubble(senderName = state.playerName.ifBlank { "شما" }, text = message)
+        if (state.isWifiGame && !state.opponentDisconnected) {
+            wifiManager.sendMessage(WifiMessage.QuickChat(text))
+        }
+        val sender = state.playerName.ifBlank { "شما" }
+        appendChatMessage(
+            ChatMessageItem(
+                id = nextChatId++,
+                senderName = sender,
+                isFromMe = true,
+                text = text
+            ),
+            incrementUnread = false
+        )
+        showChatBubble(senderName = sender, text = text)
+    }
+
+    fun sendSticker(stickerId: String) {
+        val sticker = ChessStickers.findById(stickerId) ?: return
+        val state = _uiState.value
+        if (state.isWifiGame && !state.opponentDisconnected) {
+            wifiManager.sendMessage(WifiMessage.Sticker(sticker.id))
+        }
+        val sender = state.playerName.ifBlank { "شما" }
+        if (state.soundEnabled) soundPlayer.playChatPing()
+        appendChatMessage(
+            ChatMessageItem(
+                id = nextChatId++,
+                senderName = sender,
+                isFromMe = true,
+                sticker = sticker
+            ),
+            incrementUnread = false
+        )
+        showStickerOverlay(senderName = sender, sticker = sticker)
+    }
+
+    private fun appendChatMessage(item: ChatMessageItem, incrementUnread: Boolean) {
+        _uiState.update {
+            val updatedList = (it.chatMessages + item).takeLast(50)
+            it.copy(
+                chatMessages = updatedList,
+                unreadChatCount = if (incrementUnread) it.unreadChatCount + 1 else it.unreadChatCount
+            )
+        }
     }
 
     private fun handleIncomingWifiMessage(message: WifiMessage) {
         val state = _uiState.value
         when (message) {
             is WifiMessage.Hello -> {
-                // Host receives guest's HELLO -> determine colors and send GAME_START
                 val resolvedHostColor = when (state.colorPreference) {
                     ColorPreference.WHITE -> PieceColor.WHITE
                     ColorPreference.BLACK -> PieceColor.BLACK
@@ -518,7 +634,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             is WifiMessage.GameStart -> {
-                // Guest receives GAME_START from host
                 val guestColor = message.hostColor.opposite
                 startWifiMatch(
                     isHost = false,
@@ -538,6 +653,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                     promotion = message.promotion
                 ) ?: return
 
+                playMoveSoundForBoard(nextBoard)
+
                 _uiState.update {
                     it.copy(
                         boardState = nextBoard,
@@ -554,6 +671,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
             WifiMessage.Resign -> {
                 stopClock()
+                if (state.soundEnabled) soundPlayer.playGameOver()
                 val winner = state.localPlayerColor
                 _uiState.update {
                     it.copy(
@@ -622,7 +740,34 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
             is WifiMessage.QuickChat -> {
                 if (message.text.isNotBlank()) {
+                    if (state.soundEnabled) soundPlayer.playChatPing()
+                    appendChatMessage(
+                        ChatMessageItem(
+                            id = nextChatId++,
+                            senderName = state.opponentName,
+                            isFromMe = false,
+                            text = message.text
+                        ),
+                        incrementUnread = true
+                    )
                     showChatBubble(senderName = state.opponentName, text = message.text)
+                }
+            }
+
+            is WifiMessage.Sticker -> {
+                val sticker = ChessStickers.findById(message.stickerId)
+                if (sticker != null) {
+                    if (state.soundEnabled) soundPlayer.playChatPing()
+                    appendChatMessage(
+                        ChatMessageItem(
+                            id = nextChatId++,
+                            senderName = state.opponentName,
+                            isFromMe = false,
+                            sticker = sticker
+                        ),
+                        incrementUnread = true
+                    )
+                    showStickerOverlay(senderName = state.opponentName, sticker = sticker)
                 }
             }
 
@@ -654,7 +799,10 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 incomingOffer = null,
                 opponentDisconnected = false,
                 waitingForOfferResponse = false,
-                latestChat = null
+                chatMessages = emptyList(),
+                unreadChatCount = 0,
+                latestChat = null,
+                latestSticker = null
             )
         }
         startClockIfNeeded()
@@ -698,12 +846,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 if (current.screen != AppScreen.GAME || current.boardState.status.isGameOver || current.opponentDisconnected) {
                     continue
                 }
-                // Wait until at least 1 ply has been played before ticking the clock (fair opening start)
                 if (current.boardState.history.isEmpty()) continue
 
                 if (current.boardState.turn == PieceColor.WHITE) {
                     val remaining = (current.whiteTimeMs - elapsed).coerceAtLeast(0L)
                     if (remaining == 0L) {
+                        if (current.soundEnabled) soundPlayer.playGameOver()
                         _uiState.update {
                             it.copy(
                                 whiteTimeMs = 0L,
@@ -717,6 +865,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     val remaining = (current.blackTimeMs - elapsed).coerceAtLeast(0L)
                     if (remaining == 0L) {
+                        if (current.soundEnabled) soundPlayer.playGameOver()
                         _uiState.update {
                             it.copy(
                                 blackTimeMs = 0L,
@@ -741,7 +890,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         toastDismissJob?.cancel()
         _uiState.update { it.copy(statusToast = message) }
         toastDismissJob = viewModelScope.launch {
-            delay(3200L)
+            delay(3000L)
             _uiState.update { it.copy(statusToast = null) }
         }
     }
@@ -750,14 +899,24 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         chatDismissJob?.cancel()
         _uiState.update { it.copy(latestChat = QuickChatBubble(senderName, text)) }
         chatDismissJob = viewModelScope.launch {
-            delay(4200L)
+            delay(4000L)
             _uiState.update { it.copy(latestChat = null) }
+        }
+    }
+
+    private fun showStickerOverlay(senderName: String, sticker: ChessSticker) {
+        stickerDismissJob?.cancel()
+        _uiState.update { it.copy(latestSticker = StickerOverlay(senderName, sticker)) }
+        stickerDismissJob = viewModelScope.launch {
+            delay(2800L)
+            _uiState.update { it.copy(latestSticker = null) }
         }
     }
 
     override fun onCleared() {
         super.onCleared()
         stopClock()
+        soundPlayer.release()
         wifiManager.release()
     }
 }

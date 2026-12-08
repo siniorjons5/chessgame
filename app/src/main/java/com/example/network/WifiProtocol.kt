@@ -32,6 +32,7 @@ sealed interface WifiMessage {
     data object RematchOffer : WifiMessage
     data class RematchResponse(val accepted: Boolean) : WifiMessage
     data class QuickChat(val text: String) : WifiMessage
+    data class Sticker(val stickerId: String) : WifiMessage
     data object Ping : WifiMessage
     data object Pong : WifiMessage
 }
@@ -84,6 +85,10 @@ object WifiProtocol {
                 json.put("type", "CHAT")
                 json.put("text", message.text)
             }
+            is WifiMessage.Sticker -> {
+                json.put("type", "STICKER")
+                json.put("id", message.stickerId)
+            }
             WifiMessage.Ping -> json.put("type", "PING")
             WifiMessage.Pong -> json.put("type", "PONG")
         }
@@ -126,7 +131,8 @@ object WifiProtocol {
                 "UNDO_RESPONSE" -> WifiMessage.UndoResponse(json.optBoolean("accepted", false))
                 "REMATCH_OFFER" -> WifiMessage.RematchOffer
                 "REMATCH_RESPONSE" -> WifiMessage.RematchResponse(json.optBoolean("accepted", false))
-                "CHAT" -> WifiMessage.QuickChat(json.optString("text", "").take(60))
+                "CHAT" -> WifiMessage.QuickChat(json.optString("text", "").take(160))
+                "STICKER" -> WifiMessage.Sticker(json.optString("id", "").take(24))
                 "PING" -> WifiMessage.Ping
                 "PONG" -> WifiMessage.Pong
                 else -> null
