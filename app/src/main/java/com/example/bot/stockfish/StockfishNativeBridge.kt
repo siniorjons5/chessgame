@@ -1,5 +1,7 @@
 package com.example.bot.stockfish
 
+import android.util.Log
+
 /**
  * Abstraction over the native Stockfish 17 UCI transport.
  * Production uses [StockfishNativeBridge] (JNI -> libstockfish_jni.so);
@@ -7,6 +9,7 @@ package com.example.bot.stockfish
  */
 interface StockfishProcessTransport {
     fun isNativeLibraryLoaded(): Boolean
+    fun lastLoadError(): String? = null
     fun start(workingDir: String): Boolean
     fun sendCommand(command: String): Boolean
     fun readLine(timeoutMs: Long): String?
@@ -19,20 +22,33 @@ interface StockfishProcessTransport {
  */
 object StockfishNativeBridge : StockfishProcessTransport {
 
+    private const val TAG = "StockfishJNI"
+
+    @Volatile
+    private var loadErrorMessage: String? = null
+
     private val libraryLoaded: Boolean = try {
         System.loadLibrary("stockfish_jni")
+        loadErrorMessage = null
         true
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+        val reason = "${t::class.java.simpleName}: ${t.message ?: "unknown"}"
+        loadErrorMessage = reason
+        runCatching { Log.e(TAG, "Failed to load libstockfish_jni.so: $reason", t) }
         false
     }
 
     override fun isNativeLibraryLoaded(): Boolean = libraryLoaded
 
+    override fun lastLoadError(): String? = loadErrorMessage
+
     override fun start(workingDir: String): Boolean {
         if (!libraryLoaded) return false
         return try {
             nativeStart(workingDir)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            loadErrorMessage = "nativeStart failed: ${t.message}"
+            runCatching { Log.e(TAG, loadErrorMessage, t) }
             false
         }
     }

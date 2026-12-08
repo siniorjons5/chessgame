@@ -27,6 +27,11 @@ class BotEngineRegistry(
         BotEngineId.STOCKFISH_JNI -> stockfishEngine?.isAvailable() == true
     }
 
+    fun stockfishDiagnosticReason(): String? {
+        val sf = stockfishEngine ?: return "موتور Stockfish در رجیستری ثبت نشده است"
+        return if (sf is StockfishJniEngine) sf.diagnosticReason() else null
+    }
+
     fun resolveEngine(requested: BotEngineId): ResolvedEngine {
         return when (requested) {
             BotEngineId.KOTLIN_CUSTOM -> ResolvedEngine(kotlinEngine, fellBackToKotlin = false)

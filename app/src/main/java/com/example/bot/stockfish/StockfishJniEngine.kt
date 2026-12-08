@@ -54,6 +54,9 @@ class StockfishJniEngine(
     var detectedEngineName: String = StockfishNnueManager.STOCKFISH_VERSION_LABEL
         private set
 
+    @Volatile
+    private var runtimeFailureReason: String? = null
+
     // Track applied UCI options so we only send changed values + isready when needed
     private var appliedThreads: Int? = null
     private var appliedHashMb: Int? = null
@@ -63,6 +66,21 @@ class StockfishJniEngine(
 
     override fun isAvailable(): Boolean {
         return healthy.get() && transport.isNativeLibraryLoaded() && assetAvailabilityChecker()
+    }
+
+    fun diagnosticReason(): String? {
+        if (!transport.isNativeLibraryLoaded()) {
+            return "خطای لود کتابخانه بومی (libstockfish_jni.so): ${transport.lastLoadError() ?: "UnsatisfiedLinkError"}"
+        }
+        val assetError = context?.let { StockfishNnueManager.diagnoseBundledAssets(it) }
+        if (assetError != null) return assetError
+        if (!assetAvailabilityChecker()) {
+            return "فایل‌های رسمی NNUE در بسته برنامه موجود نیستند"
+        }
+        if (!healthy.get()) {
+            return runtimeFailureReason ?: "موتور Stockfish 17 در زمان اجرا متوقف شد"
+        }
+        return null
     }
 
     override fun cancelCurrentSearch() {
@@ -228,21 +246,25 @@ class StockfishJniEngine(
 
         val nnueDir = nnueDirProvider()
         if (nnueDir == null || !nnueDir.exists()) {
+            runtimeFailureReason = "استخراج یا تأیید SHA-256 فایل‌های NNUE ناموفق بود (فضای آزاد دستگاه را بررسی کنید)"
             healthy.set(false)
             return false
         }
 
         if (!transport.start(nnueDir.absolutePath)) {
+            runtimeFailureReason = "راه‌اندازی رشته بومی Stockfish ناموفق بود: ${transport.lastLoadError() ?: ""}".trim()
             healthy.set(false)
             return false
         }
 
         if (!transport.sendCommand("uci")) {
+            runtimeFailureReason = "ارسال دستور UCI به موتور ناموفق بود"
             markUnhealthyLocked()
             return false
         }
 
         if (!awaitTokenLocked(expectedToken = "uciok", timeoutMs = 4500L, captureIdName = true)) {
+            runtimeFailureReason = "پاسخ uciok از Stockfish 17 دریافت نشد"
             markUnhealthyLocked()
             return false
         }
@@ -255,6 +277,7 @@ class StockfishJniEngine(
         appliedUciElo = null
 
         if (!waitReadyLocked(timeoutMs = 6000L)) {
+            runtimeFailureReason = "بارگذاری شبکه‌های NNUE یا پاسخ readyok با خطا مواجه شد"
             markUnhealthyLocked()
             return false
         }

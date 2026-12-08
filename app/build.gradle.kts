@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.wifichess.qrmkzv"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -28,7 +28,10 @@ android {
     externalNativeBuild {
       cmake {
         cppFlags += listOf("-std=c++17")
-        arguments += listOf("-DANDROID_STL=c++_static")
+        arguments += listOf(
+          "-DANDROID_STL=c++_static",
+          "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+        )
       }
     }
   }

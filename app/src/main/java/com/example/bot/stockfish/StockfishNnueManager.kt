@@ -23,14 +23,24 @@ object StockfishNnueManager {
     private const val MIN_REQUIRED_FREE_BYTES = 95L * 1024L * 1024L // ~95 MB safety margin
 
     /**
-     * Checks quickly whether both official NNUE files are bundled in the APK assets.
+     * Verifies directly that both official Stockfish 17 NNUE files exist and are readable in APK assets.
      */
-    fun hasBundledAssets(context: Context): Boolean {
-        return try {
-            val list = context.assets.list(ASSETS_NNUE_DIR)?.toSet().orEmpty()
-            BIG_NET_NAME in list && SMALL_NET_NAME in list
-        } catch (_: Throwable) {
-            false
+    fun hasBundledAssets(context: Context): Boolean = diagnoseBundledAssets(context) == null
+
+    fun diagnoseBundledAssets(context: Context): String? {
+        val missing = mutableListOf<String>()
+        for (name in listOf(BIG_NET_NAME, SMALL_NET_NAME)) {
+            val ok = try {
+                context.assets.open("$ASSETS_NNUE_DIR/$name").use { true }
+            } catch (_: Throwable) {
+                false
+            }
+            if (!ok) missing.add(name)
+        }
+        return if (missing.isEmpty()) {
+            null
+        } else {
+            "فایل شبکه NNUE در APK یافت نشد: ${missing.joinToString(", ")}"
         }
     }
 

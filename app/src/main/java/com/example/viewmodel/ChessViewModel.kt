@@ -152,7 +152,8 @@ data class ChessUiState(
     val uciThinkTimeMs: Long = 0L, // 0L = auto by tier & resource profile
     val uciLimitStrengthEnabled: Boolean = false,
     val uciTargetElo: Int = 1800,
-    val maxSafeThreads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
+    val maxSafeThreads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8),
+    val stockfishDiagnosticNote: String? = null
 ) {
     val activeBoardPalette: BoardPalette
         get() = BoardThemes[boardThemeIndex.coerceIn(0, BoardThemes.lastIndex)]
@@ -193,7 +194,10 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val _uiState = MutableStateFlow(
-        ChessUiState(isStockfishAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI))
+        ChessUiState(
+            isStockfishAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI),
+            stockfishDiagnosticNote = engineRegistry.stockfishDiagnosticReason()
+        )
     )
     val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
 
@@ -321,13 +325,15 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectEngineId(engineId: BotEngineId) {
         val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+        val diagNote = engineRegistry.stockfishDiagnosticReason()
         if (engineId == BotEngineId.STOCKFISH_JNI && !sfAvailable) {
-            showToast("Stockfish 17 روی این دستگاه در دسترس نیست؛ موتور اختصاصی Kotlin فعال می‌شود")
+            showToast(diagNote ?: "Stockfish 17 روی این دستگاه در دسترس نیست؛ موتور اختصاصی Kotlin فعال می‌شود")
         }
         _uiState.update {
             it.copy(
                 selectedEngineId = engineId,
-                isStockfishAvailable = sfAvailable
+                isStockfishAvailable = sfAvailable,
+                stockfishDiagnosticNote = diagNote
             )
         }
         persistProfile { it.copy(preferredEngineId = engineId.name) }
@@ -811,8 +817,14 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             var result = activeEngine.findBestMove(moveRequest)
             if (result == null && isActive && activeEngine.engineId == BotEngineId.STOCKFISH_JNI) {
                 val sfStillAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-                _uiState.update { it.copy(isStockfishAvailable = sfStillAvailable) }
-                showToast("موتور Stockfish 17 پاسخ نداد؛ موتور اختصاصی Kotlin جایگزین شد")
+                val diag = engineRegistry.stockfishDiagnosticReason()
+                _uiState.update {
+                    it.copy(
+                        isStockfishAvailable = sfStillAvailable,
+                        stockfishDiagnosticNote = diag
+                    )
+                }
+                showToast(diag ?: "موتور Stockfish 17 پاسخ نداد؛ موتور اختصاصی Kotlin جایگزین شد")
                 result = engineRegistry.fallbackKotlinEngine.findBestMove(moveRequest)
             }
             if (!isActive) return@launch

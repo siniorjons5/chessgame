@@ -359,7 +359,7 @@ fun StockfishGplNoticeButton(
                         color = WarmIvory
                     )
                     Text(
-                        text = "سورس رسمی sf_17 • شبکه‌های NNUE رسمی • arm64/armv7/x86_64",
+                        text = "سورس رسمی sf_17 • NNUE 16KB • نسخه ${com.example.BuildConfig.VERSION_NAME} (بیلد ${com.example.BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.labelSmall,
                         color = WarmIvoryMuted
                     )

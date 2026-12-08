@@ -254,6 +254,15 @@ fun BotSetupScreen(
                                 onClick = { onSelectEngine(BotEngineId.STOCKFISH_JNI) }
                             )
                         }
+                        if (!uiState.isStockfishAvailable && !uiState.stockfishDiagnosticNote.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = uiState.stockfishDiagnosticNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RubyCrimson,
+                                modifier = Modifier.testTag("stockfish_diagnostic_note")
+                            )
+                        }
                     }
                 }
 
