@@ -19,20 +19,14 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Generate Debug Keystore
-        run: |
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Upload APK and Keystore
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-and-keystore
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            debug.keystore
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
