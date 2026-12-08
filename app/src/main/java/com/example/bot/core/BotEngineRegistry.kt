@@ -1,6 +1,8 @@
 package com.example.bot.core
 
+import android.content.Context
 import com.example.bot.kotlin.KotlinSearchEngine
+import com.example.bot.stockfish.StockfishJniEngine
 
 data class ResolvedEngine(
     val engine: ChessBotEngine,
@@ -9,13 +11,17 @@ data class ResolvedEngine(
 
 /**
  * Central dual-engine registry isolating ViewModel/UI from concrete engine implementations.
- * Phase 1 provides [KotlinSearchEngine].
- * Phase 2 will register official Stockfish 17 JNI engine here with zero ViewModel/UI rewrite.
+ * - [BotEngineId.KOTLIN_CUSTOM]: Pure Kotlin search engine (always available offline).
+ * - [BotEngineId.STOCKFISH_JNI]: Official Stockfish 17 native JNI engine with automatic fallback
+ *   to [kotlinEngine] whenever native library or NNUE files are unavailable or unhealthy.
  */
 class BotEngineRegistry(
     private val kotlinEngine: ChessBotEngine = KotlinSearchEngine(),
     private val stockfishEngine: ChessBotEngine? = null
 ) {
+    val fallbackKotlinEngine: ChessBotEngine
+        get() = kotlinEngine
+
     fun isEngineAvailable(engineId: BotEngineId): Boolean = when (engineId) {
         BotEngineId.KOTLIN_CUSTOM -> kotlinEngine.isAvailable()
         BotEngineId.STOCKFISH_JNI -> stockfishEngine?.isAvailable() == true
@@ -42,5 +48,15 @@ class BotEngineRegistry(
     fun releaseAll() {
         kotlinEngine.release()
         stockfishEngine?.release()
+    }
+
+    companion object {
+        fun createForAndroid(context: Context): BotEngineRegistry {
+            val appCtx = context.applicationContext
+            return BotEngineRegistry(
+                kotlinEngine = KotlinSearchEngine(),
+                stockfishEngine = StockfishJniEngine(context = appCtx)
+            )
+        }
     }
 }

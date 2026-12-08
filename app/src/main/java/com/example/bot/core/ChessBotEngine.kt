@@ -5,7 +5,7 @@ import com.example.chess.ChessMove
 
 enum class BotEngineId(val displayNameFa: String) {
     KOTLIN_CUSTOM("موتور اختصاصی Kotlin"),
-    STOCKFISH_JNI("Stockfish 17 بومی (فاز ۲)")
+    STOCKFISH_JNI("Stockfish 17 بومی")
 }
 
 enum class EngineResourceProfile(val displayNameFa: String, val descriptionFa: String) {

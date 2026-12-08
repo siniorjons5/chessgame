@@ -46,6 +46,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,9 @@ import com.example.bot.adaptive.BotDifficultyMode
 import com.example.bot.core.BotEngineId
 import com.example.bot.core.EngineResourceProfile
 import com.example.data.local.BotGameRecordEntity
+import com.example.ui.components.StockfishGplLicenseDialog
+import com.example.ui.components.StockfishGplNoticeButton
+import com.example.ui.components.StockfishUciSettingsCard
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
 import com.example.ui.theme.EspressoBg
@@ -99,12 +106,23 @@ fun BotSetupScreen(
     onSelectDifficultyMode: (BotDifficultyMode) -> Unit,
     onSelectFixedTier: (Int) -> Unit,
     onSelectResourceProfile: (EngineResourceProfile) -> Unit,
+    onUpdateUciThreads: (Int) -> Unit,
+    onUpdateUciHashMb: (Int) -> Unit,
+    onUpdateUciMultiPv: (Int) -> Unit,
+    onUpdateUciThinkTimeMs: (Long) -> Unit,
+    onToggleUciLimitStrength: (Boolean) -> Unit,
+    onUpdateUciTargetElo: (Int) -> Unit,
+    onLoadGplLicenseText: () -> String,
     onSelectColor: (ColorPreference) -> Unit,
     onSelectTime: (Int) -> Unit,
     onStartBotGame: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
+    var showGplDialog by remember { mutableStateOf(false) }
+    val gplText = remember(showGplDialog) {
+        if (showGplDialog) onLoadGplLicenseText() else ""
+    }
 
     Box(
         modifier = Modifier
@@ -227,7 +245,7 @@ fun BotSetupScreen(
                             )
                             EngineChoiceCard(
                                 title = "Stockfish 17",
-                                subtitle = if (uiState.isStockfishAvailable) "بومی آماده" else "آماده اتصال (فاز ۲)",
+                                subtitle = if (uiState.isStockfishAvailable) "بومی + NNUE رسمی (فعال)" else "غیرفعال — برگشت به Kotlin",
                                 selected = uiState.selectedEngineId == BotEngineId.STOCKFISH_JNI,
                                 available = uiState.isStockfishAvailable,
                                 modifier = Modifier
@@ -422,6 +440,19 @@ fun BotSetupScreen(
                     }
                 }
 
+                if (uiState.selectedEngineId == BotEngineId.STOCKFISH_JNI) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    StockfishUciSettingsCard(
+                        uiState = uiState,
+                        onUpdateThreads = onUpdateUciThreads,
+                        onUpdateHashMb = onUpdateUciHashMb,
+                        onUpdateMultiPv = onUpdateUciMultiPv,
+                        onUpdateThinkTimeMs = onUpdateUciThinkTimeMs,
+                        onToggleLimitStrength = onToggleUciLimitStrength,
+                        onUpdateTargetElo = onUpdateUciTargetElo
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Color & Time Control Card
@@ -576,8 +607,18 @@ fun BotSetupScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(14.dp))
+                StockfishGplNoticeButton(onClick = { showGplDialog = true })
+
                 Spacer(modifier = Modifier.height(18.dp))
             }
+        }
+
+        if (showGplDialog) {
+            StockfishGplLicenseDialog(
+                licenseText = gplText,
+                onDismiss = { showGplDialog = false }
+            )
         }
     }
 }

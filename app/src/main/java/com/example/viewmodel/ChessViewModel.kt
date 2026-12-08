@@ -13,6 +13,8 @@ import com.example.bot.core.BotEngineId
 import com.example.bot.core.BotEngineRegistry
 import com.example.bot.core.BotMoveRequest
 import com.example.bot.core.EngineResourceProfile
+import com.example.bot.core.NativeEngineOptions
+import com.example.bot.stockfish.StockfishNnueManager
 import com.example.chess.BoardState
 import com.example.chess.ChessEngine
 import com.example.chess.ChessMove
@@ -142,7 +144,15 @@ data class ChessUiState(
     val botDraws: Int = 0,
     val botLosses: Int = 0,
     val averageMoveQuality: Float = 0f,
-    val recentBotGames: List<BotGameRecordEntity> = emptyList()
+    val recentBotGames: List<BotGameRecordEntity> = emptyList(),
+    // Phase 2 Official Stockfish 17 UCI Controls (UCI_LimitStrength OFF by default)
+    val uciThreads: Int = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH).threads,
+    val uciHashMb: Int = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH).hashMb,
+    val uciMultiPv: Int = 1,
+    val uciThinkTimeMs: Long = 0L, // 0L = auto by tier & resource profile
+    val uciLimitStrengthEnabled: Boolean = false,
+    val uciTargetElo: Int = 1800,
+    val maxSafeThreads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
 ) {
     val activeBoardPalette: BoardPalette
         get() = BoardThemes[boardThemeIndex.coerceIn(0, BoardThemes.lastIndex)]
@@ -176,7 +186,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     private val wifiManager = WifiChessManager(application.applicationContext)
     private val soundPlayer = ChessSoundPlayer()
-    private val engineRegistry = BotEngineRegistry()
+    private val engineRegistry = BotEngineRegistry.createForAndroid(application.applicationContext)
     private val localRepository: ChessLocalRepository by lazy {
         val db = ChessLocalDatabase.getInstance(application.applicationContext)
         ChessLocalRepository(db.playerProfileDao(), db.botGameHistoryDao())
@@ -253,6 +263,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrDefault(BotDifficultyMode.ADAPTIVE)
                 val resProfile = runCatching { EngineResourceProfile.valueOf(profile.preferredResourceProfile) }
                     .getOrDefault(EngineResourceProfile.EFFICIENT_STRENGTH)
+                val recommendedNative = AdaptiveMoveResponsePolicy.nativeOptionsFor(resProfile)
 
                 _uiState.update {
                     it.copy(
@@ -266,6 +277,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                         botDifficultyMode = botMode,
                         fixedBotTier = profile.preferredFixedTier.coerceIn(1, 10),
                         engineResourceProfile = resProfile,
+                        uciThreads = recommendedNative.threads,
+                        uciHashMb = recommendedNative.hashMb,
                         boardThemeIndex = profile.preferredBoardTheme.coerceIn(0, BoardThemes.lastIndex),
                         soundEnabled = profile.soundEnabled,
                         showThreatHighlights = profile.showThreatHighlights
@@ -307,10 +320,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectEngineId(engineId: BotEngineId) {
-        if (engineId == BotEngineId.STOCKFISH_JNI && !engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)) {
-            showToast("موتور بومی Stockfish 17 در فاز ۲ فعال می‌شود؛ فعلاً از موتور Kotlin استفاده می‌شود")
+        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+        if (engineId == BotEngineId.STOCKFISH_JNI && !sfAvailable) {
+            showToast("Stockfish 17 روی این دستگاه در دسترس نیست؛ موتور اختصاصی Kotlin فعال می‌شود")
         }
-        _uiState.update { it.copy(selectedEngineId = engineId) }
+        _uiState.update {
+            it.copy(
+                selectedEngineId = engineId,
+                isStockfishAvailable = sfAvailable
+            )
+        }
         persistProfile { it.copy(preferredEngineId = engineId.name) }
     }
 
@@ -326,8 +345,44 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectEngineResourceProfile(profile: EngineResourceProfile) {
-        _uiState.update { it.copy(engineResourceProfile = profile) }
+        val recommended = AdaptiveMoveResponsePolicy.nativeOptionsFor(profile)
+        _uiState.update {
+            it.copy(
+                engineResourceProfile = profile,
+                uciThreads = recommended.threads,
+                uciHashMb = recommended.hashMb
+            )
+        }
         persistProfile { it.copy(preferredResourceProfile = profile.name) }
+    }
+
+    fun updateUciThreads(threads: Int) {
+        val maxSafe = _uiState.value.maxSafeThreads.coerceAtLeast(1)
+        _uiState.update { it.copy(uciThreads = threads.coerceIn(1, maxSafe)) }
+    }
+
+    fun updateUciHashMb(hashMb: Int) {
+        _uiState.update { it.copy(uciHashMb = hashMb.coerceIn(16, 256)) }
+    }
+
+    fun updateUciMultiPv(multiPv: Int) {
+        _uiState.update { it.copy(uciMultiPv = multiPv.coerceIn(1, 4)) }
+    }
+
+    fun updateUciThinkTimeMs(ms: Long) {
+        _uiState.update { it.copy(uciThinkTimeMs = ms.coerceIn(0L, 10_000L)) }
+    }
+
+    fun toggleUciLimitStrength(enabled: Boolean) {
+        _uiState.update { it.copy(uciLimitStrengthEnabled = enabled) }
+    }
+
+    fun updateUciTargetElo(elo: Int) {
+        _uiState.update { it.copy(uciTargetElo = elo.coerceIn(1320, 3190)) }
+    }
+
+    fun loadStockfishGplLicenseText(): String {
+        return StockfishNnueManager.loadGplLicenseText(getApplication<Application>().applicationContext)
     }
 
     fun cycleBoardTheme() {
@@ -676,7 +731,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isBotThinking = true) }
 
         val snapshot = _uiState.value
-        val activeEngine = engineRegistry.resolveEngine(snapshot.selectedEngineId).engine
+        var activeEngine = engineRegistry.resolveEngine(snapshot.selectedEngineId).engine
 
         botThinkingJob = viewModelScope.launch(Dispatchers.Default) {
             val startTime = System.currentTimeMillis()
@@ -691,6 +746,17 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                     playedMove = playedMove,
                     playedNotation = playedNotation
                 )
+                if (activeEngine.engineId == BotEngineId.STOCKFISH_JNI && !activeEngine.isAvailable()) {
+                    activeEngine = engineRegistry.fallbackKotlinEngine
+                    _uiState.update { it.copy(isStockfishAvailable = false) }
+                    assessment = MoveQualityEvaluator.evaluatePlayerMove(
+                        engine = activeEngine,
+                        stateBeforeMove = stateBeforePlayerMove,
+                        stateAfterMove = currentBoardAfterPlayer,
+                        playedMove = playedMove,
+                        playedNotation = playedNotation
+                    )
+                }
             }
             if (!isActive) return@launch
 
@@ -700,11 +766,23 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 fixedTier = snapshot.fixedBotTier,
                 lastPlayerMoveScore = assessment?.score1To10
             )
-            val responseProfile = AdaptiveMoveResponsePolicy.profileForTier(
+            val baseProfile = AdaptiveMoveResponsePolicy.profileForTier(
                 tier = replyTier,
                 resourceProfile = snapshot.engineResourceProfile
             )
-            val nativeOptions = AdaptiveMoveResponsePolicy.nativeOptionsFor(snapshot.engineResourceProfile)
+            val responseProfile = if (snapshot.uciThinkTimeMs > 0L) {
+                baseProfile.copy(maxThinkTimeMs = snapshot.uciThinkTimeMs)
+            } else {
+                baseProfile
+            }
+            val nativeOptions = NativeEngineOptions(
+                resourceProfile = snapshot.engineResourceProfile,
+                limitStrength = snapshot.uciLimitStrengthEnabled,
+                uciElo = if (snapshot.uciLimitStrengthEnabled) snapshot.uciTargetElo else null,
+                threads = snapshot.uciThreads,
+                hashMb = snapshot.uciHashMb,
+                multiPv = snapshot.uciMultiPv
+            )
 
             if (assessment != null) {
                 currentBotMoveLogs.add(
@@ -724,14 +802,19 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(currentBotTier = replyTier) }
             }
 
-            // 3) Run engine search on Dispatchers.Default
-            val result = activeEngine.findBestMove(
-                BotMoveRequest(
-                    boardState = currentBoardAfterPlayer,
-                    profile = responseProfile,
-                    nativeOptions = nativeOptions
-                )
+            // 3) Run engine search on Dispatchers.Default with automatic runtime fallback to Kotlin
+            val moveRequest = BotMoveRequest(
+                boardState = currentBoardAfterPlayer,
+                profile = responseProfile,
+                nativeOptions = nativeOptions
             )
+            var result = activeEngine.findBestMove(moveRequest)
+            if (result == null && isActive && activeEngine.engineId == BotEngineId.STOCKFISH_JNI) {
+                val sfStillAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
+                _uiState.update { it.copy(isStockfishAvailable = sfStillAvailable) }
+                showToast("موتور Stockfish 17 پاسخ نداد؛ موتور اختصاصی Kotlin جایگزین شد")
+                result = engineRegistry.fallbackKotlinEngine.findBestMove(moveRequest)
+            }
             if (!isActive) return@launch
 
             // 4) Natural pacing delay so bot replies never feel jarring
