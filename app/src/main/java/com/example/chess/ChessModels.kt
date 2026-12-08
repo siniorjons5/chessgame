@@ -75,6 +75,7 @@ sealed class GameStatus {
     data object Stalemate : GameStatus()
     data object DrawInsufficientMaterial : GameStatus()
     data object DrawFiftyMove : GameStatus()
+    data object DrawThreefoldRepetition : GameStatus()
     data object DrawByAgreement : GameStatus()
     data class Resigned(val winner: PieceColor) : GameStatus()
     data class Timeout(val winner: PieceColor) : GameStatus()
@@ -96,7 +97,8 @@ data class BoardState(
     val capturedByWhite: List<PieceType> = emptyList(),
     val capturedByBlack: List<PieceType> = emptyList(),
     val kingInCheckSquare: Square? = null,
-    val previousState: BoardState? = null
+    val previousState: BoardState? = null,
+    val positionCounts: Map<String, Int> = emptyMap()
 ) {
     fun pieceAt(square: Square): ChessPiece? =
         if (square.isValid) board[square.index] else null

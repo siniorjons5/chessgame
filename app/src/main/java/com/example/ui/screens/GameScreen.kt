@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -589,6 +590,8 @@ private fun GameHeaderBar(
             uiState.opponentDisconnected -> "اتصال قطع شد"
             uiState.boardState.status is GameStatus.Check -> stringResource(R.string.check_status)
             uiState.boardState.status.isGameOver -> "پایان بازی"
+            uiState.isBotThinking -> "ربات در حال تفکر…"
+            uiState.isBotGame && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
             isWifi && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
             isWifi -> stringResource(R.string.opponent_turn)
             uiState.boardState.turn == PieceColor.WHITE -> stringResource(R.string.white_turn)
@@ -604,7 +607,14 @@ private fun GameHeaderBar(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isWifi) {
+                if (uiState.isBotThinking) {
+                    CircularProgressIndicator(
+                        color = AntiqueGoldLight,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                } else if (isWifi) {
                     Icon(
                         imageVector = if (uiState.opponentDisconnected) Icons.Default.WifiOff else Icons.Default.Wifi,
                         contentDescription = null,
@@ -684,14 +694,62 @@ private fun StatusAndHistoryStrip(uiState: ChessUiState) {
         }
     }
 
-    Surface(
-        color = WalnutSurface,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .border(1.dp, WalnutOutline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (uiState.isBotGame) {
+            val assessment = uiState.lastMoveAssessment
+            Surface(
+                color = WalnutElevated,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, AntiqueGold.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (assessment != null) {
+                        val scoreColor = when {
+                            assessment.score1To10 >= 8 -> JadeEmerald
+                            assessment.score1To10 >= 5 -> AntiqueGoldLight
+                            else -> RubyCrimson
+                        }
+                        Text(
+                            text = "امتیاز حرکت ${assessment.playedMoveNotation}: ${assessment.score1To10}/۱۰ (${assessment.labelFa})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scoreColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("last_move_quality_badge")
+                        )
+                    } else {
+                        Text(
+                            text = "ارزیابی کیفیت حرکات ۱ تا ۱۰ فعال است",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarmIvoryMuted
+                        )
+                    }
+                    Text(
+                        text = "پاسخ ربات: سطح ${uiState.currentBotTier}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AntiqueGoldLight,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("bot_current_tier_badge")
+                    )
+                }
+            }
+        }
+
+        Surface(
+            color = WalnutSurface,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .border(1.dp, WalnutOutline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+        ) {
         if (history.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -734,6 +792,7 @@ private fun StatusAndHistoryStrip(uiState: ChessUiState) {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -996,6 +1055,7 @@ private fun GameOverBanner(
         status is GameStatus.Stalemate -> stringResource(R.string.stalemate_draw)
         status is GameStatus.DrawInsufficientMaterial -> stringResource(R.string.insufficient_material_draw)
         status is GameStatus.DrawFiftyMove -> stringResource(R.string.fifty_move_draw)
+        status is GameStatus.DrawThreefoldRepetition -> stringResource(R.string.threefold_repetition_draw)
         status is GameStatus.DrawByAgreement -> stringResource(R.string.agreed_draw)
         status is GameStatus.Resigned && status.winner == PieceColor.BLACK -> stringResource(R.string.white_resigned)
         status is GameStatus.Resigned && status.winner == PieceColor.WHITE -> stringResource(R.string.black_resigned)

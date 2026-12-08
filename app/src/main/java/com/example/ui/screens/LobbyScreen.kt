@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.WifiTethering
@@ -89,6 +90,7 @@ fun LobbyScreen(
     onUpdateName: (String) -> Unit,
     onSelectBoardTheme: (Int) -> Unit,
     onRefreshNetwork: () -> Unit,
+    onBotSetupClick: () -> Unit,
     onHostWifiClick: () -> Unit,
     onJoinWifiClick: () -> Unit,
     onLocalPassPlayClick: () -> Unit
@@ -211,7 +213,22 @@ fun LobbyScreen(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
-                // Primary Wi-Fi Mode Cards
+                // Primary Mode Cards
+                LobbyActionCard(
+                    title = stringResource(R.string.play_vs_bot),
+                    subtitle = stringResource(R.string.play_vs_bot_subtitle),
+                    icon = Icons.Default.SmartToy,
+                    accentColor = AntiqueGoldLight,
+                    containerBrush = Brush.horizontalGradient(
+                        colors = listOf(Color(0xFF2B2219), Color(0xFF1D2620))
+                    ),
+                    badgeText = "Elo ${uiState.playerElo}",
+                    testTag = "play_vs_bot_button",
+                    onClick = onBotSetupClick
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 LobbyActionCard(
                     title = stringResource(R.string.host_wifi_game),
                     subtitle = stringResource(R.string.host_wifi_subtitle),

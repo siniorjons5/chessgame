@@ -29,7 +29,81 @@ object ChessEngine {
             board[6 * 8 + col] = ChessPiece(PieceType.PAWN, PieceColor.WHITE)
             board[7 * 8 + col] = ChessPiece(backRank[col], PieceColor.WHITE)
         }
-        return BoardState(board = board)
+        val initial = BoardState(board = board)
+        val key = positionKey(initial)
+        return initial.copy(positionCounts = mapOf(key to 1))
+    }
+
+    /**
+     * Full FIDE repetition key including:
+     * 1) Piece placement across all 64 squares
+     * 2) Side to move
+     * 3) Castling rights (KQkq)
+     * 4) Effective en passant square (only if a legal en passant capture actually exists)
+     */
+    fun positionKey(state: BoardState): String {
+        val sb = StringBuilder(80)
+        for (row in 0..7) {
+            var empty = 0
+            for (col in 0..7) {
+                val p = state.board[row * 8 + col]
+                if (p == null) {
+                    empty++
+                } else {
+                    if (empty > 0) {
+                        sb.append(empty)
+                        empty = 0
+                    }
+                    val base = when (p.type) {
+                        PieceType.PAWN -> 'p'
+                        PieceType.KNIGHT -> 'n'
+                        PieceType.BISHOP -> 'b'
+                        PieceType.ROOK -> 'r'
+                        PieceType.QUEEN -> 'q'
+                        PieceType.KING -> 'k'
+                    }
+                    sb.append(if (p.color == PieceColor.WHITE) base.uppercaseChar() else base)
+                }
+            }
+            if (empty > 0) sb.append(empty)
+            if (row < 7) sb.append('/')
+        }
+
+        sb.append(' ').append(if (state.turn == PieceColor.WHITE) 'w' else 'b').append(' ')
+
+        val cr = state.castlingRights
+        val castlingStart = sb.length
+        if (cr.whiteKingSide) sb.append('K')
+        if (cr.whiteQueenSide) sb.append('Q')
+        if (cr.blackKingSide) sb.append('k')
+        if (cr.blackQueenSide) sb.append('q')
+        if (sb.length == castlingStart) sb.append('-')
+
+        sb.append(' ')
+        val effectiveEp = effectiveEnPassantSquare(state)
+        sb.append(effectiveEp?.toAlgebraic() ?: "-")
+        return sb.toString()
+    }
+
+    private fun effectiveEnPassantSquare(state: BoardState): Square? {
+        val ep = state.enPassantTarget ?: return null
+        val mover = state.turn
+        val pawnRow = if (mover == PieceColor.WHITE) ep.row + 1 else ep.row - 1
+        if (pawnRow !in 0..7) return null
+        for (dc in listOf(-1, 1)) {
+            val c = ep.col + dc
+            if (c !in 0..7) continue
+            val candidateSq = Square(pawnRow, c)
+            val p = state.pieceAt(candidateSq)
+            if (p != null && p.color == mover && p.type == PieceType.PAWN) {
+                val epMove = ChessMove(from = candidateSq, to = ep, isEnPassant = true)
+                val nextBoard = simulateBoardAfterMove(state.board, epMove, p)
+                if (!isKingInCheck(nextBoard, mover)) {
+                    return ep
+                }
+            }
+        }
+        return null
     }
 
     fun legalMovesForSquare(state: BoardState, square: Square): List<ChessMove> {
@@ -137,12 +211,22 @@ object ChessEngine {
             previousState = state
         )
 
+        val nextPositionKey = positionKey(tentativeState)
+        val baseCounts = if (state.positionCounts.isEmpty()) {
+            mapOf(positionKey(state) to 1)
+        } else {
+            state.positionCounts
+        }
+        val nextCount = (baseCounts[nextPositionKey] ?: 0) + 1
+        val updatedPositionCounts = baseCounts + (nextPositionKey to nextCount)
+
         val opponentInCheck = isKingInCheck(nextBoard, nextTurn)
         val opponentHasMoves = hasAnyLegalMove(tentativeState)
         val finalStatus: GameStatus = when {
             opponentInCheck && !opponentHasMoves -> GameStatus.Checkmate(winner = piece.color)
             !opponentInCheck && !opponentHasMoves -> GameStatus.Stalemate
             isInsufficientMaterial(nextBoard) -> GameStatus.DrawInsufficientMaterial
+            nextCount >= 3 -> GameStatus.DrawThreefoldRepetition
             nextHalfMoveClock >= 100 -> GameStatus.DrawFiftyMove
             opponentInCheck -> GameStatus.Check
             else -> GameStatus.Active
@@ -172,7 +256,8 @@ object ChessEngine {
         return tentativeState.copy(
             status = finalStatus,
             history = state.history + record,
-            kingInCheckSquare = kingCheckSq
+            kingInCheckSquare = kingCheckSq,
+            positionCounts = updatedPositionCounts
         )
     }
 

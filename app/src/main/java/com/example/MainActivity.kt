@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.screens.BotSetupScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HostWifiScreen
 import com.example.ui.screens.JoinWifiScreen
@@ -47,6 +48,7 @@ fun WifiChessApp(
                     onUpdateName = viewModel::updatePlayerName,
                     onSelectBoardTheme = viewModel::selectBoardTheme,
                     onRefreshNetwork = viewModel::refreshNetworkStatus,
+                    onBotSetupClick = viewModel::openBotSetupScreen,
                     onHostWifiClick = viewModel::openHostWifiScreen,
                     onJoinWifiClick = viewModel::openJoinWifiScreen,
                     onLocalPassPlayClick = viewModel::startLocalPassAndPlay
@@ -66,6 +68,18 @@ fun WifiChessApp(
                     onRescan = viewModel::rescanRooms,
                     onJoinRoom = viewModel::connectToDiscoveredRoom,
                     onConnectManually = viewModel::connectManually,
+                    onBack = viewModel::navigateBackToLobby
+                )
+
+                AppScreen.BOT_SETUP -> BotSetupScreen(
+                    uiState = uiState,
+                    onSelectEngine = viewModel::selectEngineId,
+                    onSelectDifficultyMode = viewModel::selectBotDifficultyMode,
+                    onSelectFixedTier = viewModel::selectFixedBotTier,
+                    onSelectResourceProfile = viewModel::selectEngineResourceProfile,
+                    onSelectColor = viewModel::updateColorPreference,
+                    onSelectTime = viewModel::updateTimeControl,
+                    onStartBotGame = viewModel::startBotGame,
                     onBack = viewModel::navigateBackToLobby
                 )
 

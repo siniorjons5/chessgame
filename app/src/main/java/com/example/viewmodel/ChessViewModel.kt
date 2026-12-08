@@ -5,6 +5,14 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.ChessSoundPlayer
+import com.example.bot.adaptive.AdaptiveMoveResponsePolicy
+import com.example.bot.adaptive.BotDifficultyMode
+import com.example.bot.adaptive.MoveQualityAssessment
+import com.example.bot.adaptive.MoveQualityEvaluator
+import com.example.bot.core.BotEngineId
+import com.example.bot.core.BotEngineRegistry
+import com.example.bot.core.BotMoveRequest
+import com.example.bot.core.EngineResourceProfile
 import com.example.chess.BoardState
 import com.example.chess.ChessEngine
 import com.example.chess.ChessMove
@@ -14,6 +22,10 @@ import com.example.chess.GameStatus
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
+import com.example.data.local.BotGameRecordEntity
+import com.example.data.local.ChessLocalDatabase
+import com.example.data.local.ChessLocalRepository
+import com.example.data.local.PendingMoveLog
 import com.example.network.DiscoveredRoom
 import com.example.network.WifiChessManager
 import com.example.network.WifiConnectionState
@@ -21,6 +33,7 @@ import com.example.network.WifiMessage
 import com.example.network.WifiNetworkUtils
 import com.example.ui.theme.BoardPalette
 import com.example.ui.theme.BoardThemes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,13 +48,15 @@ enum class AppScreen {
     LOBBY,
     HOST_WIFI,
     JOIN_WIFI,
+    BOT_SETUP,
     GAME
 }
 
 enum class GameMode {
     WIFI_HOST,
     WIFI_GUEST,
-    LOCAL_PASS_AND_PLAY
+    LOCAL_PASS_AND_PLAY,
+    VS_BOT
 }
 
 enum class ColorPreference {
@@ -112,7 +127,22 @@ data class ChessUiState(
     val latestChat: QuickChatBubble? = null,
     val latestSticker: StickerOverlay? = null,
     val opponentDisconnected: Boolean = false,
-    val waitingForOfferResponse: Boolean = false
+    val waitingForOfferResponse: Boolean = false,
+    // Phase 1 Bot & Room Profile State
+    val selectedEngineId: BotEngineId = BotEngineId.KOTLIN_CUSTOM,
+    val isStockfishAvailable: Boolean = false,
+    val botDifficultyMode: BotDifficultyMode = BotDifficultyMode.ADAPTIVE,
+    val fixedBotTier: Int = 5,
+    val engineResourceProfile: EngineResourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
+    val currentBotTier: Int = AdaptiveMoveResponsePolicy.DEFAULT_OPENING_TIER,
+    val isBotThinking: Boolean = false,
+    val lastMoveAssessment: MoveQualityAssessment? = null,
+    val playerElo: Int = 1200,
+    val botWins: Int = 0,
+    val botDraws: Int = 0,
+    val botLosses: Int = 0,
+    val averageMoveQuality: Float = 0f,
+    val recentBotGames: List<BotGameRecordEntity> = emptyList()
 ) {
     val activeBoardPalette: BoardPalette
         get() = BoardThemes[boardThemeIndex.coerceIn(0, BoardThemes.lastIndex)]
@@ -120,19 +150,19 @@ data class ChessUiState(
     val isWifiGame: Boolean
         get() = gameMode == GameMode.WIFI_HOST || gameMode == GameMode.WIFI_GUEST
 
+    val isBotGame: Boolean
+        get() = gameMode == GameMode.VS_BOT
+
     val canLocalPlayerMoveNow: Boolean
         get() = !boardState.status.isGameOver &&
             !opponentDisconnected &&
-            (!isWifiGame || boardState.turn == localPlayerColor)
+            !isBotThinking &&
+            (gameMode == GameMode.LOCAL_PASS_AND_PLAY || boardState.turn == localPlayerColor)
 
-    /**
-     * Squares containing the player's own pieces currently attacked by the opponent.
-     * In Wi-Fi mode, highlights your own pieces; in local Pass & Play, highlights the active turn's pieces.
-     */
     val threatenedSquares: Set<Square>
         get() {
             if (!showThreatHighlights || boardState.status.isGameOver) return emptySet()
-            val watchedColor = if (isWifiGame) localPlayerColor else boardState.turn
+            val watchedColor = if (isWifiGame || isBotGame) localPlayerColor else boardState.turn
             return ChessEngine.threatenedSquares(boardState, watchedColor)
         }
 }
@@ -146,18 +176,30 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     private val wifiManager = WifiChessManager(application.applicationContext)
     private val soundPlayer = ChessSoundPlayer()
+    private val engineRegistry = BotEngineRegistry()
+    private val localRepository: ChessLocalRepository by lazy {
+        val db = ChessLocalDatabase.getInstance(application.applicationContext)
+        ChessLocalRepository(db.playerProfileDao(), db.botGameHistoryDao())
+    }
 
-    private val _uiState = MutableStateFlow(ChessUiState())
+    private val _uiState = MutableStateFlow(
+        ChessUiState(isStockfishAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI))
+    )
     val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
 
     private var clockJob: Job? = null
+    private var botThinkingJob: Job? = null
     private var chatDismissJob: Job? = null
     private var stickerDismissJob: Job? = null
     private var toastDismissJob: Job? = null
     private var nextChatId = 1L
 
+    private val currentBotMoveLogs = mutableListOf<PendingMoveLog>()
+    private var currentBotGameRecorded = false
+
     init {
         refreshNetworkStatus()
+        initializeLocalPersistence()
 
         viewModelScope.launch {
             wifiManager.connectionState.collect { connState ->
@@ -199,6 +241,45 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun initializeLocalPersistence() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { localRepository.ensureInitialProfile(defaultDeviceDisplayName()) }
+        }
+        viewModelScope.launch {
+            localRepository.profileFlow.collect { profile ->
+                val engineId = runCatching { BotEngineId.valueOf(profile.preferredEngineId) }
+                    .getOrDefault(BotEngineId.KOTLIN_CUSTOM)
+                val botMode = runCatching { BotDifficultyMode.valueOf(profile.preferredBotMode) }
+                    .getOrDefault(BotDifficultyMode.ADAPTIVE)
+                val resProfile = runCatching { EngineResourceProfile.valueOf(profile.preferredResourceProfile) }
+                    .getOrDefault(EngineResourceProfile.EFFICIENT_STRENGTH)
+
+                _uiState.update {
+                    it.copy(
+                        playerName = profile.playerName,
+                        playerElo = profile.estimatedElo,
+                        botWins = profile.wins,
+                        botDraws = profile.draws,
+                        botLosses = profile.losses,
+                        averageMoveQuality = profile.averageMoveQuality,
+                        selectedEngineId = engineId,
+                        botDifficultyMode = botMode,
+                        fixedBotTier = profile.preferredFixedTier.coerceIn(1, 10),
+                        engineResourceProfile = resProfile,
+                        boardThemeIndex = profile.preferredBoardTheme.coerceIn(0, BoardThemes.lastIndex),
+                        soundEnabled = profile.soundEnabled,
+                        showThreatHighlights = profile.showThreatHighlights
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            localRepository.recentGamesFlow.collect { games ->
+                _uiState.update { it.copy(recentBotGames = games) }
+            }
+        }
+    }
+
     fun refreshNetworkStatus() {
         val ctx = getApplication<Application>().applicationContext
         val ip = WifiNetworkUtils.getLocalWifiIpAddress()
@@ -212,7 +293,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updatePlayerName(name: String) {
-        _uiState.update { it.copy(playerName = name.take(20)) }
+        val trimmed = name.take(20)
+        _uiState.update { it.copy(playerName = trimmed) }
+        persistProfile { it.copy(playerName = trimmed) }
     }
 
     fun updateColorPreference(pref: ColorPreference) {
@@ -223,34 +306,58 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(timeControlSeconds = seconds) }
     }
 
-    fun cycleBoardTheme() {
-        _uiState.update {
-            it.copy(boardThemeIndex = (it.boardThemeIndex + 1) % BoardThemes.size)
+    fun selectEngineId(engineId: BotEngineId) {
+        if (engineId == BotEngineId.STOCKFISH_JNI && !engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)) {
+            showToast("موتور بومی Stockfish 17 در فاز ۲ فعال می‌شود؛ فعلاً از موتور Kotlin استفاده می‌شود")
         }
+        _uiState.update { it.copy(selectedEngineId = engineId) }
+        persistProfile { it.copy(preferredEngineId = engineId.name) }
+    }
+
+    fun selectBotDifficultyMode(mode: BotDifficultyMode) {
+        _uiState.update { it.copy(botDifficultyMode = mode) }
+        persistProfile { it.copy(preferredBotMode = mode.name) }
+    }
+
+    fun selectFixedBotTier(tier: Int) {
+        val clamped = tier.coerceIn(1, 10)
+        _uiState.update { it.copy(fixedBotTier = clamped) }
+        persistProfile { it.copy(preferredFixedTier = clamped) }
+    }
+
+    fun selectEngineResourceProfile(profile: EngineResourceProfile) {
+        _uiState.update { it.copy(engineResourceProfile = profile) }
+        persistProfile { it.copy(preferredResourceProfile = profile.name) }
+    }
+
+    fun cycleBoardTheme() {
+        val next = (_uiState.value.boardThemeIndex + 1) % BoardThemes.size
+        selectBoardTheme(next)
     }
 
     fun selectBoardTheme(index: Int) {
-        _uiState.update {
-            it.copy(boardThemeIndex = index.coerceIn(0, BoardThemes.lastIndex))
-        }
+        val clamped = index.coerceIn(0, BoardThemes.lastIndex)
+        _uiState.update { it.copy(boardThemeIndex = clamped) }
+        persistProfile { it.copy(preferredBoardTheme = clamped) }
     }
 
     fun toggleSound() {
         val nextEnabled = !_uiState.value.soundEnabled
         _uiState.update { it.copy(soundEnabled = nextEnabled) }
-        if (nextEnabled) {
-            soundPlayer.playMove()
-        }
+        persistProfile { it.copy(soundEnabled = nextEnabled) }
+        if (nextEnabled) soundPlayer.playMove()
         showToast(if (nextEnabled) "صدای حرکات فعال شد" else "صدای حرکات قطع شد")
     }
 
     fun toggleThreatHighlights() {
         val nextEnabled = !_uiState.value.showThreatHighlights
         _uiState.update { it.copy(showThreatHighlights = nextEnabled) }
+        persistProfile { it.copy(showThreatHighlights = nextEnabled) }
         showToast(if (nextEnabled) "نمایش مهره‌های در خطر فعال شد" else "نمایش مهره‌های در خطر خاموش شد")
     }
 
     fun openHostWifiScreen() {
+        cancelBotThinking()
         refreshNetworkStatus()
         wifiManager.stopAll(emitDisconnect = false)
         _uiState.update { it.copy(screen = AppScreen.HOST_WIFI, opponentDisconnected = false) }
@@ -268,9 +375,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openJoinWifiScreen() {
+        cancelBotThinking()
         refreshNetworkStatus()
         _uiState.update { it.copy(screen = AppScreen.JOIN_WIFI, opponentDisconnected = false) }
         wifiManager.startDiscovery()
+    }
+
+    fun openBotSetupScreen() {
+        cancelBotThinking()
+        wifiManager.stopAll(emitDisconnect = false)
+        _uiState.update { it.copy(screen = AppScreen.BOT_SETUP, opponentDisconnected = false) }
     }
 
     fun rescanRooms() {
@@ -296,7 +410,76 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         wifiManager.connectToRoom(hostIp = cleanIp, port = port, targetLabel = "$cleanIp:$port")
     }
 
+    fun startBotGame() {
+        cancelBotThinking()
+        wifiManager.stopAll(emitDisconnect = false)
+        currentBotMoveLogs.clear()
+        currentBotGameRecorded = false
+
+        val state = _uiState.value
+        val resolvedPlayerColor = when (state.colorPreference) {
+            ColorPreference.WHITE -> PieceColor.WHITE
+            ColorPreference.BLACK -> PieceColor.BLACK
+            ColorPreference.RANDOM -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+        }
+        val initialTier = AdaptiveMoveResponsePolicy.resolveTierForNextReply(
+            mode = state.botDifficultyMode,
+            fixedTier = state.fixedBotTier,
+            lastPlayerMoveScore = null
+        )
+        val resolvedEngine = engineRegistry.resolveEngine(state.selectedEngineId)
+        val botDisplayTitle = if (state.botDifficultyMode == BotDifficultyMode.ADAPTIVE) {
+            "ربات تطبیقی (${resolvedEngine.engine.engineId.displayNameFa.take(14)})"
+        } else {
+            "ربات ${AdaptiveMoveResponsePolicy.tierTitleFa(state.fixedBotTier)}"
+        }
+        val timeMs = state.timeControlSeconds * 1000L
+
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.GAME,
+                gameMode = GameMode.VS_BOT,
+                localPlayerColor = resolvedPlayerColor,
+                opponentName = botDisplayTitle,
+                boardFlipped = resolvedPlayerColor == PieceColor.BLACK,
+                boardState = ChessEngine.initialState(),
+                selectedSquare = null,
+                legalMovesForSelected = emptyList(),
+                pendingPromotion = null,
+                whiteTimeMs = timeMs,
+                blackTimeMs = timeMs,
+                incomingOffer = null,
+                opponentDisconnected = false,
+                chatMessages = emptyList(),
+                unreadChatCount = 0,
+                latestChat = null,
+                latestSticker = null,
+                waitingForOfferResponse = false,
+                currentBotTier = initialTier,
+                isBotThinking = false,
+                lastMoveAssessment = null
+            )
+        }
+
+        if (resolvedEngine.fellBackToKotlin) {
+            showToast("موتور Stockfish بومی نصب نیست — بازی با موتور اختصاصی Kotlin شروع شد")
+        }
+
+        startClockIfNeeded()
+
+        // If player chose Black, bot plays the opening move immediately
+        if (resolvedPlayerColor == PieceColor.BLACK) {
+            launchBotReply(
+                stateBeforePlayerMove = null,
+                playedMove = null,
+                playedNotation = null,
+                currentBoardAfterPlayer = _uiState.value.boardState
+            )
+        }
+    }
+
     fun startLocalPassAndPlay() {
+        cancelBotThinking()
         wifiManager.stopAll(emitDisconnect = false)
         val timeMs = _uiState.value.timeControlSeconds * 1000L
         _uiState.update {
@@ -318,13 +501,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 unreadChatCount = 0,
                 latestChat = null,
                 latestSticker = null,
-                waitingForOfferResponse = false
+                waitingForOfferResponse = false,
+                isBotThinking = false,
+                lastMoveAssessment = null
             )
         }
         startClockIfNeeded()
     }
 
     fun navigateBackToLobby() {
+        cancelBotThinking()
         stopClock()
         wifiManager.stopAll(emitDisconnect = false)
         refreshNetworkStatus()
@@ -340,7 +526,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 chatMessages = emptyList(),
                 unreadChatCount = 0,
                 latestChat = null,
-                latestSticker = null
+                latestSticker = null,
+                isBotThinking = false,
+                lastMoveAssessment = null
             )
         }
     }
@@ -399,7 +587,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun executeLocalMove(from: Square, to: Square, promotion: PieceType?) {
         val current = _uiState.value
-        val nextBoard = ChessEngine.applyMove(current.boardState, from, to, promotion) ?: return
+        val stateBefore = current.boardState
+        val nextBoard = ChessEngine.applyMove(stateBefore, from, to, promotion) ?: return
 
         playMoveSoundForBoard(nextBoard)
 
@@ -428,7 +617,217 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
         if (nextBoard.status.isGameOver) {
             stopClock()
+            if (current.isBotGame) {
+                val lastRecord = nextBoard.history.lastOrNull()
+                if (lastRecord != null) {
+                    evaluateTerminalPlayerMoveAndRecord(stateBefore, nextBoard, lastRecord.move, lastRecord.notation)
+                } else {
+                    finalizeBotGameIfNeeded(nextBoard.status)
+                }
+            }
+            return
         }
+
+        if (current.isBotGame && nextBoard.turn != current.localPlayerColor) {
+            val lastRecord = nextBoard.history.lastOrNull()
+            launchBotReply(
+                stateBeforePlayerMove = stateBefore,
+                playedMove = lastRecord?.move,
+                playedNotation = lastRecord?.notation,
+                currentBoardAfterPlayer = nextBoard
+            )
+        }
+    }
+
+    private fun evaluateTerminalPlayerMoveAndRecord(
+        stateBefore: BoardState,
+        stateAfter: BoardState,
+        move: ChessMove,
+        notation: String
+    ) {
+        val resolved = engineRegistry.resolveEngine(_uiState.value.selectedEngineId).engine
+        viewModelScope.launch(Dispatchers.Default) {
+            val assessment = MoveQualityEvaluator.evaluatePlayerMove(
+                engine = resolved,
+                stateBeforeMove = stateBefore,
+                stateAfterMove = stateAfter,
+                playedMove = move,
+                playedNotation = notation
+            )
+            currentBotMoveLogs.add(
+                PendingMoveLog(
+                    moveNumber = stateBefore.fullMoveNumber,
+                    assessment = assessment,
+                    botResponseTier = _uiState.value.currentBotTier
+                )
+            )
+            _uiState.update { it.copy(lastMoveAssessment = assessment) }
+            finalizeBotGameIfNeeded(stateAfter.status)
+        }
+    }
+
+    private fun launchBotReply(
+        stateBeforePlayerMove: BoardState?,
+        playedMove: ChessMove?,
+        playedNotation: String?,
+        currentBoardAfterPlayer: BoardState
+    ) {
+        cancelBotThinking()
+        _uiState.update { it.copy(isBotThinking = true) }
+
+        val snapshot = _uiState.value
+        val activeEngine = engineRegistry.resolveEngine(snapshot.selectedEngineId).engine
+
+        botThinkingJob = viewModelScope.launch(Dispatchers.Default) {
+            val startTime = System.currentTimeMillis()
+
+            // 1) Score the player's move 1..10 (if player just moved)
+            var assessment: MoveQualityAssessment? = null
+            if (stateBeforePlayerMove != null && playedMove != null && playedNotation != null) {
+                assessment = MoveQualityEvaluator.evaluatePlayerMove(
+                    engine = activeEngine,
+                    stateBeforeMove = stateBeforePlayerMove,
+                    stateAfterMove = currentBoardAfterPlayer,
+                    playedMove = playedMove,
+                    playedNotation = playedNotation
+                )
+            }
+            if (!isActive) return@launch
+
+            // 2) Resolve bot reply strength tier via AdaptiveMoveResponsePolicy
+            val replyTier = AdaptiveMoveResponsePolicy.resolveTierForNextReply(
+                mode = snapshot.botDifficultyMode,
+                fixedTier = snapshot.fixedBotTier,
+                lastPlayerMoveScore = assessment?.score1To10
+            )
+            val responseProfile = AdaptiveMoveResponsePolicy.profileForTier(
+                tier = replyTier,
+                resourceProfile = snapshot.engineResourceProfile
+            )
+            val nativeOptions = AdaptiveMoveResponsePolicy.nativeOptionsFor(snapshot.engineResourceProfile)
+
+            if (assessment != null) {
+                currentBotMoveLogs.add(
+                    PendingMoveLog(
+                        moveNumber = stateBeforePlayerMove!!.fullMoveNumber,
+                        assessment = assessment,
+                        botResponseTier = replyTier
+                    )
+                )
+                _uiState.update {
+                    it.copy(
+                        lastMoveAssessment = assessment,
+                        currentBotTier = replyTier
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(currentBotTier = replyTier) }
+            }
+
+            // 3) Run engine search on Dispatchers.Default
+            val result = activeEngine.findBestMove(
+                BotMoveRequest(
+                    boardState = currentBoardAfterPlayer,
+                    profile = responseProfile,
+                    nativeOptions = nativeOptions
+                )
+            )
+            if (!isActive) return@launch
+
+            // 4) Natural pacing delay so bot replies never feel jarring
+            val elapsed = System.currentTimeMillis() - startTime
+            val minDelay = 340L
+            if (elapsed < minDelay) {
+                delay(minDelay - elapsed)
+            }
+            if (!isActive) return@launch
+
+            // 5) Apply bot's chosen move onto the board
+            val chosen = result?.selectedMove ?: ChessEngine.allLegalMoves(currentBoardAfterPlayer).firstOrNull()
+            if (chosen == null) {
+                _uiState.update { it.copy(isBotThinking = false) }
+                return@launch
+            }
+
+            val latest = _uiState.value
+            if (!latest.isBotGame || latest.screen != AppScreen.GAME || latest.boardState != currentBoardAfterPlayer) {
+                _uiState.update { it.copy(isBotThinking = false) }
+                return@launch
+            }
+
+            val nextBoard = ChessEngine.applyMove(
+                state = currentBoardAfterPlayer,
+                from = chosen.from,
+                to = chosen.to,
+                promotion = chosen.promotion
+            )
+            if (nextBoard == null) {
+                _uiState.update { it.copy(isBotThinking = false) }
+                return@launch
+            }
+
+            playMoveSoundForBoard(nextBoard)
+            _uiState.update {
+                it.copy(
+                    boardState = nextBoard,
+                    isBotThinking = false,
+                    selectedSquare = null,
+                    legalMovesForSelected = emptyList()
+                )
+            }
+
+            if (nextBoard.status.isGameOver) {
+                stopClock()
+                finalizeBotGameIfNeeded(nextBoard.status)
+            }
+        }
+    }
+
+    private fun finalizeBotGameIfNeeded(status: GameStatus) {
+        val state = _uiState.value
+        if (!state.isBotGame || currentBotGameRecorded || !status.isGameOver) return
+        currentBotGameRecorded = true
+
+        val playerColor = state.localPlayerColor
+        val (resultCode, endReason) = when (status) {
+            is GameStatus.Checkmate -> (if (status.winner == playerColor) "WIN" else "LOSS") to "CHECKMATE"
+            is GameStatus.Resigned -> (if (status.winner == playerColor) "WIN" else "LOSS") to "RESIGNED"
+            is GameStatus.Timeout -> (if (status.winner == playerColor) "WIN" else "LOSS") to "TIMEOUT"
+            GameStatus.Stalemate -> "DRAW" to "STALEMATE"
+            GameStatus.DrawInsufficientMaterial -> "DRAW" to "INSUFFICIENT_MATERIAL"
+            GameStatus.DrawFiftyMove -> "DRAW" to "FIFTY_MOVE"
+            GameStatus.DrawThreefoldRepetition -> "DRAW" to "THREEFOLD_REPETITION"
+            GameStatus.DrawByAgreement -> "DRAW" to "AGREED_DRAW"
+            GameStatus.Active, GameStatus.Check -> return
+        }
+
+        val logsCopy = currentBotMoveLogs.toList()
+        val movesCount = state.boardState.history.size
+
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val saved = localRepository.recordCompletedBotGame(
+                    engineId = state.selectedEngineId.name,
+                    difficultyMode = state.botDifficultyMode.name,
+                    resourceProfile = state.engineResourceProfile.name,
+                    playerColor = playerColor.name,
+                    result = resultCode,
+                    endReason = endReason,
+                    movesCount = movesCount,
+                    moveLogs = logsCopy,
+                    fallbackBotTier = state.currentBotTier
+                )
+                val deltaSign = if (saved.eloDelta >= 0) "+${saved.eloDelta}" else "${saved.eloDelta}"
+                showToast("نتیجه ذخیره شد ($deltaSign Elo)")
+            }
+        }
+    }
+
+    private fun cancelBotThinking() {
+        engineRegistry.cancelAll()
+        botThinkingJob?.cancel()
+        botThinkingJob = null
+        _uiState.update { it.copy(isBotThinking = false) }
     }
 
     private fun playMoveSoundForBoard(nextBoard: BoardState) {
@@ -447,19 +846,23 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (state.boardState.status.isGameOver) return
 
-        val resigningColor = if (state.isWifiGame) state.localPlayerColor else state.boardState.turn
+        cancelBotThinking()
+        val resigningColor = if (state.isWifiGame || state.isBotGame) state.localPlayerColor else state.boardState.turn
         val winner = resigningColor.opposite
+        val newStatus = GameStatus.Resigned(winner)
         stopClock()
         if (state.soundEnabled) soundPlayer.playGameOver()
         _uiState.update {
             it.copy(
-                boardState = it.boardState.copy(status = GameStatus.Resigned(winner)),
+                boardState = it.boardState.copy(status = newStatus),
                 selectedSquare = null,
                 legalMovesForSelected = emptyList()
             )
         }
         if (state.isWifiGame) {
             wifiManager.sendMessage(WifiMessage.Resign)
+        } else if (state.isBotGame) {
+            finalizeBotGameIfNeeded(newStatus)
         }
     }
 
@@ -471,9 +874,14 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(waitingForOfferResponse = true) }
             showToast("پیشنهاد تساوی برای حریف ارسال شد")
         } else {
+            cancelBotThinking()
             stopClock()
+            val newStatus = GameStatus.DrawByAgreement
             _uiState.update {
-                it.copy(boardState = it.boardState.copy(status = GameStatus.DrawByAgreement))
+                it.copy(boardState = it.boardState.copy(status = newStatus))
+            }
+            if (state.isBotGame) {
+                finalizeBotGameIfNeeded(newStatus)
             }
         }
     }
@@ -481,35 +889,66 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     fun requestUndo() {
         val state = _uiState.value
         if (state.boardState.previousState == null || state.boardState.status.isGameOver) return
-        if (state.isWifiGame) {
-            wifiManager.sendMessage(WifiMessage.UndoOffer)
-            _uiState.update { it.copy(waitingForOfferResponse = true) }
-            showToast("درخواست بازگشت حرکت ارسال شد")
-        } else {
-            val prev = state.boardState.previousState
-            _uiState.update {
-                it.copy(
-                    boardState = prev,
-                    selectedSquare = null,
-                    legalMovesForSelected = emptyList(),
-                    pendingPromotion = null
-                )
+
+        when {
+            state.isWifiGame -> {
+                wifiManager.sendMessage(WifiMessage.UndoOffer)
+                _uiState.update { it.copy(waitingForOfferResponse = true) }
+                showToast("درخواست بازگشت حرکت ارسال شد")
+            }
+
+            state.isBotGame -> {
+                cancelBotThinking()
+                // Undo back to the player's turn (2 plies if bot already replied, 1 ply if bot was thinking)
+                val targetState = if (state.boardState.turn == state.localPlayerColor) {
+                    state.boardState.previousState?.previousState ?: state.boardState.previousState
+                } else {
+                    state.boardState.previousState
+                } ?: return
+
+                if (currentBotMoveLogs.isNotEmpty()) {
+                    currentBotMoveLogs.removeAt(currentBotMoveLogs.lastIndex)
+                }
+                _uiState.update {
+                    it.copy(
+                        boardState = targetState,
+                        selectedSquare = null,
+                        legalMovesForSelected = emptyList(),
+                        pendingPromotion = null,
+                        lastMoveAssessment = currentBotMoveLogs.lastOrNull()?.assessment
+                    )
+                }
+            }
+
+            else -> {
+                val prev = state.boardState.previousState
+                _uiState.update {
+                    it.copy(
+                        boardState = prev,
+                        selectedSquare = null,
+                        legalMovesForSelected = emptyList(),
+                        pendingPromotion = null
+                    )
+                }
             }
         }
     }
 
     fun requestRematch() {
         val state = _uiState.value
-        if (state.isWifiGame) {
-            if (state.opponentDisconnected) {
-                showToast("حریف قطع شده است؛ به منو برگردید")
-                return
+        when {
+            state.isWifiGame -> {
+                if (state.opponentDisconnected) {
+                    showToast("حریف قطع شده است؛ به منو برگردید")
+                    return
+                }
+                wifiManager.sendMessage(WifiMessage.RematchOffer)
+                _uiState.update { it.copy(waitingForOfferResponse = true) }
+                showToast("درخواست بازی مجدد ارسال شد")
             }
-            wifiManager.sendMessage(WifiMessage.RematchOffer)
-            _uiState.update { it.copy(waitingForOfferResponse = true) }
-            showToast("درخواست بازی مجدد ارسال شد")
-        } else {
-            startLocalPassAndPlay()
+
+            state.isBotGame -> startBotGame()
+            else -> startLocalPassAndPlay()
         }
     }
 
@@ -781,6 +1220,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         opponentName: String,
         timeControlSeconds: Int
     ) {
+        cancelBotThinking()
         val timeMs = timeControlSeconds * 1000L
         _uiState.update {
             it.copy(
@@ -802,7 +1242,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 chatMessages = emptyList(),
                 unreadChatCount = 0,
                 latestChat = null,
-                latestSticker = null
+                latestSticker = null,
+                isBotThinking = false,
+                lastMoveAssessment = null
             )
         }
         startClockIfNeeded()
@@ -851,13 +1293,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 if (current.boardState.turn == PieceColor.WHITE) {
                     val remaining = (current.whiteTimeMs - elapsed).coerceAtLeast(0L)
                     if (remaining == 0L) {
+                        cancelBotThinking()
                         if (current.soundEnabled) soundPlayer.playGameOver()
+                        val timeoutStatus = GameStatus.Timeout(PieceColor.BLACK)
                         _uiState.update {
                             it.copy(
                                 whiteTimeMs = 0L,
-                                boardState = it.boardState.copy(status = GameStatus.Timeout(PieceColor.BLACK))
+                                boardState = it.boardState.copy(status = timeoutStatus)
                             )
                         }
+                        if (current.isBotGame) finalizeBotGameIfNeeded(timeoutStatus)
                         break
                     } else {
                         _uiState.update { it.copy(whiteTimeMs = remaining) }
@@ -865,13 +1310,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     val remaining = (current.blackTimeMs - elapsed).coerceAtLeast(0L)
                     if (remaining == 0L) {
+                        cancelBotThinking()
                         if (current.soundEnabled) soundPlayer.playGameOver()
+                        val timeoutStatus = GameStatus.Timeout(PieceColor.WHITE)
                         _uiState.update {
                             it.copy(
                                 blackTimeMs = 0L,
-                                boardState = it.boardState.copy(status = GameStatus.Timeout(PieceColor.WHITE))
+                                boardState = it.boardState.copy(status = timeoutStatus)
                             )
                         }
+                        if (current.isBotGame) finalizeBotGameIfNeeded(timeoutStatus)
                         break
                     } else {
                         _uiState.update { it.copy(blackTimeMs = remaining) }
@@ -884,6 +1332,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopClock() {
         clockJob?.cancel()
         clockJob = null
+    }
+
+    private fun persistProfile(transform: (com.example.data.local.PlayerProfileEntity) -> com.example.data.local.PlayerProfileEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { localRepository.updateProfile(transform) }
+        }
     }
 
     private fun showToast(message: String) {
@@ -915,7 +1369,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        cancelBotThinking()
         stopClock()
+        engineRegistry.releaseAll()
         soundPlayer.release()
         wifiManager.release()
     }
