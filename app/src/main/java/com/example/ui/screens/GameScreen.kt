@@ -1,0 +1,1040 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.ScreenRotationAlt
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.chess.ChessPiece
+import com.example.chess.GameStatus
+import com.example.chess.MoveRecord
+import com.example.chess.PieceColor
+import com.example.chess.PieceType
+import com.example.chess.Square
+import com.example.ui.components.ChessBoardView
+import com.example.ui.components.ChessPieceIcon
+import com.example.ui.components.pieceTypeFa
+import com.example.ui.theme.AntiqueGold
+import com.example.ui.theme.AntiqueGoldLight
+import com.example.ui.theme.EspressoBg
+import com.example.ui.theme.JadeContainer
+import com.example.ui.theme.JadeEmerald
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.OnGoldDark
+import com.example.ui.theme.RubyContainer
+import com.example.ui.theme.RubyCrimson
+import com.example.ui.theme.WalnutContainer
+import com.example.ui.theme.WalnutElevated
+import com.example.ui.theme.WalnutOutline
+import com.example.ui.theme.WalnutSurface
+import com.example.ui.theme.WarmIvory
+import com.example.ui.theme.WarmIvoryMuted
+import com.example.viewmodel.ChessUiState
+import com.example.viewmodel.IncomingOffer
+import com.example.viewmodel.PendingPromotion
+import java.util.Locale
+
+private val QuickChatPhrases = listOf(
+    "سلام! بازی خوبی داشته باشیم",
+    "حرکت فوق‌العاده‌ای بود!",
+    "کمی صبر کن دارم فکر می‌کنم",
+    "کیش قشنگی بود!",
+    "خسته نباشی، دست بعدی؟"
+)
+
+@Composable
+fun GameScreen(
+    uiState: ChessUiState,
+    onSquareTapped: (Square) -> Unit,
+    onPromotionSelected: (PieceType) -> Unit,
+    onCancelPromotion: () -> Unit,
+    onUndo: () -> Unit,
+    onOfferDraw: () -> Unit,
+    onResign: () -> Unit,
+    onFlipBoard: () -> Unit,
+    onCycleTheme: () -> Unit,
+    onRematch: () -> Unit,
+    onRespondOffer: (Boolean) -> Unit,
+    onSendQuickChat: (String) -> Unit,
+    onExitToLobby: () -> Unit
+) {
+    var showResignConfirm by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    var showQuickChatDialog by remember { mutableStateOf(false) }
+
+    val handleExitRequest = {
+        if (!uiState.boardState.status.isGameOver && !uiState.opponentDisconnected) {
+            showExitConfirm = true
+        } else {
+            onExitToLobby()
+        }
+    }
+
+    BackHandler { handleExitRequest() }
+
+    val topColor = if (uiState.boardFlipped) PieceColor.WHITE else PieceColor.BLACK
+    val bottomColor = topColor.opposite
+
+    val whitePlayerName = when {
+        !uiState.isWifiGame -> uiState.playerName.ifBlank { "بازیکن سفید" }
+        uiState.localPlayerColor == PieceColor.WHITE -> uiState.playerName.ifBlank { "شما" }
+        else -> uiState.opponentName
+    }
+    val blackPlayerName = when {
+        !uiState.isWifiGame -> uiState.opponentName.ifBlank { "بازیکن سیاه" }
+        uiState.localPlayerColor == PieceColor.BLACK -> uiState.playerName.ifBlank { "شما" }
+        else -> uiState.opponentName
+    }
+
+    val topName = if (topColor == PieceColor.WHITE) whitePlayerName else blackPlayerName
+    val bottomName = if (bottomColor == PieceColor.WHITE) whitePlayerName else blackPlayerName
+
+    val materialBalance = uiState.boardState.materialBalance()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(EspressoBg)
+            .statusBarsPadding()
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWideLandscape = maxWidth >= 680.dp && maxWidth > maxHeight
+
+            if (isWideLandscape) {
+                // Canonical Tablet / Landscape Split Layout
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ChessBoardView(
+                            boardState = uiState.boardState,
+                            palette = uiState.activeBoardPalette,
+                            flipped = uiState.boardFlipped,
+                            selectedSquare = uiState.selectedSquare,
+                            legalMoves = uiState.legalMovesForSelected,
+                            interactive = uiState.canLocalPlayerMoveNow,
+                            onSquareClick = onSquareTapped,
+                            modifier = Modifier.fillMaxHeight(0.95f)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        GameHeaderBar(
+                            uiState = uiState,
+                            onCycleTheme = onCycleTheme,
+                            onBackClick = handleExitRequest
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PlayerHudBar(
+                                name = topName,
+                                color = topColor,
+                                isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
+                                timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                                showClock = uiState.timeControlSeconds > 0,
+                                capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                                advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                            )
+
+                            StatusAndHistoryStrip(uiState = uiState)
+
+                            PlayerHudBar(
+                                name = bottomName,
+                                color = bottomColor,
+                                isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
+                                timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                                showClock = uiState.timeControlSeconds > 0,
+                                capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                                advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                            )
+                        }
+
+                        if (uiState.boardState.status.isGameOver || uiState.opponentDisconnected) {
+                            GameOverBanner(
+                                status = uiState.boardState.status,
+                                opponentDisconnected = uiState.opponentDisconnected,
+                                onRematch = onRematch,
+                                onExit = onExitToLobby
+                            )
+                        } else {
+                            GameActionBar(
+                                uiState = uiState,
+                                onUndo = onUndo,
+                                onOfferDraw = onOfferDraw,
+                                onQuickChat = { showQuickChatDialog = true },
+                                onFlipBoard = onFlipBoard,
+                                onResign = { showResignConfirm = true }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Portrait Handheld Layout
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        GameHeaderBar(
+                            uiState = uiState,
+                            onCycleTheme = onCycleTheme,
+                            onBackClick = handleExitRequest
+                        )
+
+                        StatusAndHistoryStrip(uiState = uiState)
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        PlayerHudBar(
+                            name = topName,
+                            color = topColor,
+                            isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
+                            timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                            showClock = uiState.timeControlSeconds > 0,
+                            capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                            advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ChessBoardView(
+                                boardState = uiState.boardState,
+                                palette = uiState.activeBoardPalette,
+                                flipped = uiState.boardFlipped,
+                                selectedSquare = uiState.selectedSquare,
+                                legalMoves = uiState.legalMovesForSelected,
+                                interactive = uiState.canLocalPlayerMoveNow,
+                                onSquareClick = onSquareTapped,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        PlayerHudBar(
+                            name = bottomName,
+                            color = bottomColor,
+                            isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
+                            timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                            showClock = uiState.timeControlSeconds > 0,
+                            capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                            advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Box(modifier = Modifier.navigationBarsPadding().padding(bottom = 10.dp)) {
+                            if (uiState.boardState.status.isGameOver || uiState.opponentDisconnected) {
+                                GameOverBanner(
+                                    status = uiState.boardState.status,
+                                    opponentDisconnected = uiState.opponentDisconnected,
+                                    onRematch = onRematch,
+                                    onExit = onExitToLobby
+                                )
+                            } else {
+                                GameActionBar(
+                                    uiState = uiState,
+                                    onUndo = onUndo,
+                                    onOfferDraw = onOfferDraw,
+                                    onQuickChat = { showQuickChatDialog = true },
+                                    onFlipBoard = onFlipBoard,
+                                    onResign = { showResignConfirm = true }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Quick Chat Bubble or Status Toast
+        val overlayText = uiState.latestChat?.let { "${it.senderName}: ${it.text}" } ?: uiState.statusToast
+        AnimatedVisibility(
+            visible = overlayText != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 64.dp, start = 20.dp, end = 20.dp)
+        ) {
+            overlayText?.let { msg ->
+                Surface(
+                    color = WalnutContainer,
+                    shape = RoundedCornerShape(50),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.border(1.dp, AntiqueGold.copy(alpha = 0.65f), RoundedCornerShape(50))
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = WarmIvory,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Pawn Promotion Picker Dialog
+    uiState.pendingPromotion?.let { promo ->
+        PromotionDialog(
+            promotion = promo,
+            onSelect = onPromotionSelected,
+            onDismiss = onCancelPromotion
+        )
+    }
+
+    // Incoming Wi-Fi Offer Dialog (Draw / Undo / Rematch)
+    uiState.incomingOffer?.let { offer ->
+        val (title, body) = when (offer) {
+            IncomingOffer.DRAW -> stringResource(R.string.draw_offer_received_title) to stringResource(R.string.draw_offer_received_body)
+            IncomingOffer.UNDO -> stringResource(R.string.undo_offer_received_title) to stringResource(R.string.undo_offer_received_body)
+            IncomingOffer.REMATCH -> stringResource(R.string.rematch_offer_received_title) to stringResource(R.string.rematch_offer_received_body)
+        }
+        AlertDialog(
+            onDismissRequest = { onRespondOffer(false) },
+            containerColor = WalnutElevated,
+            title = { Text(title, color = WarmIvory) },
+            text = { Text(body, color = WarmIvoryMuted) },
+            confirmButton = {
+                Button(
+                    onClick = { onRespondOffer(true) },
+                    colors = ButtonDefaults.buttonColors(containerColor = JadeEmerald),
+                    modifier = Modifier.testTag("accept_offer_button")
+                ) {
+                    Text(stringResource(R.string.accept_action), color = EspressoBg, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { onRespondOffer(false) },
+                    modifier = Modifier.testTag("decline_offer_button")
+                ) {
+                    Text(stringResource(R.string.decline_action), color = RubyCrimson)
+                }
+            }
+        )
+    }
+
+    // Resign Confirmation Dialog
+    if (showResignConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResignConfirm = false },
+            containerColor = WalnutElevated,
+            title = { Text(stringResource(R.string.confirm_resign_title), color = WarmIvory) },
+            text = { Text(stringResource(R.string.confirm_resign_body), color = WarmIvoryMuted) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResignConfirm = false
+                        onResign()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RubyCrimson),
+                    modifier = Modifier.testTag("confirm_resign_button")
+                ) {
+                    Text(stringResource(R.string.resign_game), color = WarmIvory)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResignConfirm = false }) {
+                    Text("انصراف", color = WarmIvoryMuted)
+                }
+            }
+        )
+    }
+
+    // Exit Confirmation Dialog
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            containerColor = WalnutElevated,
+            title = { Text("خروج از بازی؟", color = WarmIvory) },
+            text = {
+                Text(
+                    text = if (uiState.isWifiGame) "با خروج از این صفحه، اتصال وای‌فای با حریف قطع می‌شود."
+                    else "بازی فعلی هنوز به پایان نرسیده است. خارج می‌شوید؟",
+                    color = WarmIvoryMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showExitConfirm = false
+                        onExitToLobby()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RubyCrimson),
+                    modifier = Modifier.testTag("confirm_exit_game_button")
+                ) {
+                    Text(stringResource(R.string.exit_to_lobby), color = WarmIvory)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) {
+                    Text("ادامه بازی", color = AntiqueGoldLight)
+                }
+            }
+        )
+    }
+
+    // Quick Chat Picker Dialog
+    if (showQuickChatDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickChatDialog = false },
+            containerColor = WalnutElevated,
+            title = { Text(stringResource(R.string.quick_chat), color = WarmIvory) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickChatPhrases.forEachIndexed { idx, phrase ->
+                        Surface(
+                            color = WalnutContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onSendQuickChat(phrase)
+                                    showQuickChatDialog = false
+                                }
+                                .testTag("quick_chat_phrase_$idx")
+                        ) {
+                            Text(
+                                text = phrase,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = WarmIvory,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickChatDialog = false }) {
+                    Text("بستن", color = WarmIvoryMuted)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun GameHeaderBar(
+    uiState: ChessUiState,
+    onCycleTheme: () -> Unit,
+    onBackClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        IconButton(
+            onClick = onBackClick,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("game_back_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = stringResource(R.string.exit_to_lobby),
+                tint = WarmIvory
+            )
+        }
+
+        // Connection / Turn Pill
+        val isWifi = uiState.isWifiGame
+        val pillBg = when {
+            uiState.opponentDisconnected -> RubyContainer
+            uiState.boardState.status is GameStatus.Check -> RubyContainer
+            isWifi -> JadeContainer
+            else -> WalnutElevated
+        }
+        val pillBorder = when {
+            uiState.opponentDisconnected || uiState.boardState.status is GameStatus.Check -> RubyCrimson
+            isWifi -> JadeEmerald
+            else -> AntiqueGold.copy(alpha = 0.55f)
+        }
+        val turnHeadline = when {
+            uiState.opponentDisconnected -> "اتصال قطع شد"
+            uiState.boardState.status is GameStatus.Check -> stringResource(R.string.check_status)
+            uiState.boardState.status.isGameOver -> "پایان بازی"
+            isWifi && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
+            isWifi -> stringResource(R.string.opponent_turn)
+            uiState.boardState.turn == PieceColor.WHITE -> stringResource(R.string.white_turn)
+            else -> stringResource(R.string.black_turn)
+        }
+
+        Surface(
+            color = pillBg,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.border(1.dp, pillBorder.copy(alpha = 0.7f), RoundedCornerShape(50))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isWifi) {
+                    Icon(
+                        imageVector = if (uiState.opponentDisconnected) Icons.Default.WifiOff else Icons.Default.Wifi,
+                        contentDescription = null,
+                        tint = if (uiState.opponentDisconnected) RubyCrimson else JadeEmerald,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = turnHeadline,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = WarmIvory,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        IconButton(
+            onClick = onCycleTheme,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("cycle_board_theme_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Palette,
+                contentDescription = stringResource(R.string.board_theme),
+                tint = AntiqueGold
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusAndHistoryStrip(uiState: ChessUiState) {
+    val history = uiState.boardState.history
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(history.size) {
+        if (history.isNotEmpty()) {
+            listState.animateScrollToItem(history.lastIndex)
+        }
+    }
+
+    Surface(
+        color = WalnutSurface,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .border(1.dp, WalnutOutline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+    ) {
+        if (history.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "حرکت اول با مهره سفید است",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = WarmIvoryMuted
+                )
+            }
+        } else {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(history) { idx, record: MoveRecord ->
+                        val isWhiteMove = idx % 2 == 0
+                        val prefix = if (isWhiteMove) "${record.moveNumber}. " else ""
+                        val isLatest = idx == history.lastIndex
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isLatest) AntiqueGold.copy(alpha = 0.22f) else Color.Transparent)
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "$prefix${record.notation}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = if (isLatest) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isLatest) AntiqueGoldLight else WarmIvoryMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerHudBar(
+    name: String,
+    color: PieceColor,
+    isActiveTurn: Boolean,
+    timeMs: Long,
+    showClock: Boolean,
+    capturedPieces: List<PieceType>,
+    advantage: Int
+) {
+    val isLowTime = showClock && timeMs in 1..29_999L
+    Surface(
+        color = if (isActiveTurn) WalnutContainer else WalnutSurface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (isActiveTurn) 1.5.dp else 1.dp,
+                color = if (isActiveTurn) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(16.dp)
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Color medallion
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (color == PieceColor.WHITE) Color(0xFFF3E2C5) else Color(0xFF1A1512))
+                    .border(
+                        width = 1.5.dp,
+                        color = if (isActiveTurn) AntiqueGold else WalnutOutline,
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                ChessPieceIcon(
+                    piece = ChessPiece(PieceType.KING, color),
+                    size = 24.dp
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = WarmIvory,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                // Captured pieces row + advantage badge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    capturedPieces.take(10).forEach { capType ->
+                        ChessPieceIcon(
+                            piece = ChessPiece(capType, color.opposite),
+                            size = 15.dp
+                        )
+                    }
+                    if (advantage > 0) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "+$advantage",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = JadeEmerald
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showClock) {
+                Surface(
+                    color = when {
+                        isLowTime -> RubyContainer
+                        isActiveTurn -> AntiqueGold
+                        else -> WalnutElevated
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.border(
+                        1.dp,
+                        if (isLowTime) RubyCrimson else Color.Transparent,
+                        RoundedCornerShape(12.dp)
+                    )
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = formatClock(timeMs),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = when {
+                                isLowTime -> RubyCrimson
+                                isActiveTurn -> OnGoldDark
+                                else -> WarmIvoryMuted
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameActionBar(
+    uiState: ChessUiState,
+    onUndo: () -> Unit,
+    onOfferDraw: () -> Unit,
+    onQuickChat: () -> Unit,
+    onFlipBoard: () -> Unit,
+    onResign: () -> Unit
+) {
+    Surface(
+        color = WalnutSurface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, WalnutOutline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GameControlButton(
+                icon = Icons.AutoMirrored.Filled.Undo,
+                label = stringResource(R.string.undo_move),
+                enabled = uiState.boardState.previousState != null && !uiState.waitingForOfferResponse,
+                testTag = "action_undo_button",
+                onClick = onUndo
+            )
+
+            GameControlButton(
+                icon = Icons.Default.Handshake,
+                label = "تساوی",
+                enabled = !uiState.waitingForOfferResponse,
+                testTag = "action_draw_button",
+                onClick = onOfferDraw
+            )
+
+            if (uiState.isWifiGame) {
+                GameControlButton(
+                    icon = Icons.Default.ChatBubbleOutline,
+                    label = "پیام",
+                    enabled = !uiState.opponentDisconnected,
+                    tint = JadeEmerald,
+                    testTag = "action_chat_button",
+                    onClick = onQuickChat
+                )
+            } else {
+                GameControlButton(
+                    icon = Icons.Default.ScreenRotationAlt,
+                    label = "چرخش",
+                    enabled = true,
+                    tint = AntiqueGoldLight,
+                    testTag = "action_flip_button",
+                    onClick = onFlipBoard
+                )
+            }
+
+            GameControlButton(
+                icon = Icons.Default.Flag,
+                label = "تسلیم",
+                enabled = true,
+                tint = RubyCrimson,
+                testTag = "action_resign_button",
+                onClick = onResign
+            )
+        }
+    }
+}
+
+@Composable
+private fun GameControlButton(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    tint: Color = WarmIvory,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val effectiveTint = if (enabled) tint else WarmIvoryMuted.copy(alpha = 0.35f)
+    Column(
+        modifier = Modifier
+            .heightIn(min = 50.dp)
+            .widthIn(min = 64.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = effectiveTint,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = effectiveTint
+        )
+    }
+}
+
+@Composable
+private fun GameOverBanner(
+    status: GameStatus,
+    opponentDisconnected: Boolean,
+    onRematch: () -> Unit,
+    onExit: () -> Unit
+) {
+    val headline = when {
+        opponentDisconnected -> stringResource(R.string.opponent_disconnected)
+        status is GameStatus.Checkmate && status.winner == PieceColor.WHITE -> stringResource(R.string.checkmate_white_wins)
+        status is GameStatus.Checkmate && status.winner == PieceColor.BLACK -> stringResource(R.string.checkmate_black_wins)
+        status is GameStatus.Stalemate -> stringResource(R.string.stalemate_draw)
+        status is GameStatus.DrawInsufficientMaterial -> stringResource(R.string.insufficient_material_draw)
+        status is GameStatus.DrawFiftyMove -> stringResource(R.string.fifty_move_draw)
+        status is GameStatus.DrawByAgreement -> stringResource(R.string.agreed_draw)
+        status is GameStatus.Resigned && status.winner == PieceColor.BLACK -> stringResource(R.string.white_resigned)
+        status is GameStatus.Resigned && status.winner == PieceColor.WHITE -> stringResource(R.string.black_resigned)
+        status is GameStatus.Timeout && status.winner == PieceColor.BLACK -> stringResource(R.string.white_timeout)
+        status is GameStatus.Timeout && status.winner == PieceColor.WHITE -> stringResource(R.string.black_timeout)
+        else -> "پایان بازی"
+    }
+
+    Surface(
+        color = WalnutContainer,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.5.dp, AntiqueGold, RoundedCornerShape(18.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = headline,
+                style = MaterialTheme.typography.titleMedium,
+                color = AntiqueGoldLight,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!opponentDisconnected) {
+                    Button(
+                        onClick = onRematch,
+                        colors = ButtonDefaults.buttonColors(containerColor = AntiqueGold),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("rematch_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Replay,
+                            contentDescription = null,
+                            tint = OnGoldDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.rematch_action),
+                            color = OnGoldDark,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onExit,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("gameover_exit_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.exit_to_lobby),
+                        color = WarmIvory
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromotionDialog(
+    promotion: PendingPromotion,
+    onSelect: (PieceType) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WalnutElevated,
+        title = {
+            Text(
+                text = stringResource(R.string.promote_pawn_title),
+                color = WarmIvory,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        text = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                options.forEach { type ->
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(WalnutContainer)
+                            .border(1.dp, AntiqueGold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .clickable { onSelect(type) }
+                            .padding(10.dp)
+                            .testTag("promote_${type.name.lowercase()}"),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ChessPieceIcon(
+                            piece = ChessPiece(type, promotion.color),
+                            size = 44.dp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = pieceTypeFa(type),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarmIvory
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {}
+    )
+}
+
+private fun formatClock(timeMs: Long): String {
+    val totalSeconds = ((timeMs + 999L) / 1000L).coerceAtLeast(0L)
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+}

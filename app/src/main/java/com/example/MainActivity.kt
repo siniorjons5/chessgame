@@ -1,0 +1,90 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.screens.GameScreen
+import com.example.ui.screens.HostWifiScreen
+import com.example.ui.screens.JoinWifiScreen
+import com.example.ui.screens.LobbyScreen
+import com.example.ui.theme.WifiChessTheme
+import com.example.viewmodel.AppScreen
+import com.example.viewmodel.ChessViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        setContent {
+            WifiChessApp()
+        }
+    }
+}
+
+@Composable
+fun WifiChessApp(
+    viewModel: ChessViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        WifiChessTheme {
+            when (uiState.screen) {
+                AppScreen.LOBBY -> LobbyScreen(
+                    uiState = uiState,
+                    onUpdateName = viewModel::updatePlayerName,
+                    onSelectBoardTheme = viewModel::selectBoardTheme,
+                    onRefreshNetwork = viewModel::refreshNetworkStatus,
+                    onHostWifiClick = viewModel::openHostWifiScreen,
+                    onJoinWifiClick = viewModel::openJoinWifiScreen,
+                    onLocalPassPlayClick = viewModel::startLocalPassAndPlay
+                )
+
+                AppScreen.HOST_WIFI -> HostWifiScreen(
+                    uiState = uiState,
+                    onSelectColor = viewModel::updateColorPreference,
+                    onSelectTime = viewModel::updateTimeControl,
+                    onStartHosting = viewModel::startHostingRoom,
+                    onCancelHosting = viewModel::cancelHosting,
+                    onBack = viewModel::navigateBackToLobby
+                )
+
+                AppScreen.JOIN_WIFI -> JoinWifiScreen(
+                    uiState = uiState,
+                    onRescan = viewModel::rescanRooms,
+                    onJoinRoom = viewModel::connectToDiscoveredRoom,
+                    onConnectManually = viewModel::connectManually,
+                    onBack = viewModel::navigateBackToLobby
+                )
+
+                AppScreen.GAME -> GameScreen(
+                    uiState = uiState,
+                    onSquareTapped = viewModel::onSquareTapped,
+                    onPromotionSelected = viewModel::onPromotionSelected,
+                    onCancelPromotion = viewModel::cancelPromotion,
+                    onUndo = viewModel::requestUndo,
+                    onOfferDraw = viewModel::offerDraw,
+                    onResign = viewModel::resignGame,
+                    onFlipBoard = viewModel::flipBoard,
+                    onCycleTheme = viewModel::cycleBoardTheme,
+                    onRematch = viewModel::requestRematch,
+                    onRespondOffer = viewModel::respondToIncomingOffer,
+                    onSendQuickChat = viewModel::sendQuickChat,
+                    onExitToLobby = viewModel::navigateBackToLobby
+                )
+            }
+        }
+    }
+}
