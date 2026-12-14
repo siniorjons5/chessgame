@@ -19,6 +19,12 @@ data class PlayerProfileEntity(
     val preferredFixedTier: Int = 5,
     val preferredResourceProfile: String = "EFFICIENT_STRENGTH",
     val preferredBoardTheme: Int = 0,
+    val preferredPieceSetId: String = "classic",
+    val preferredWhitePieceColor: Int = 3,
+    val preferredBlackPieceColor: Int = 4,
+    val preferredPieceScale: Float = 1.0f,
+    val preferredWhitePieceArgb: Long = 0L,
+    val preferredBlackPieceArgb: Long = 0L,
     val soundEnabled: Boolean = true,
     val showThreatHighlights: Boolean = true
 )

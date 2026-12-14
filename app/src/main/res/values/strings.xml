@@ -81,4 +81,13 @@
     <string name="bot_vs_bot_subtitle">رقابت دو موتور شطرنج با تنظیم مستقل قدرت، زمان و UCI</string>
     <string name="bot_vs_bot_setup_title">تنظیمات مسابقه دو ربات</string>
     <string name="start_bot_vs_bot">شروع مسابقه دو ربات</string>
+    <string name="settings_title">تنظیمات و کاراکتر مهره‌ها</string>
+    <string name="piece_character_title">کاراکتر مهره‌های شطرنج</string>
+    <string name="piece_character_subtitle">انتخاب از بین ۱۵ مجموعه کاراکتر سه‌بعدی یا طرح کلاسیک</string>
+    <string name="white_team_color">رنگ مهره‌های سفید</string>
+    <string name="black_team_color">رنگ مهره‌های سیاه</string>
+    <string name="piece_size_title">اندازه مهره‌ها</string>
+    <string name="piece_size_subtitle">تغییر مقیاس مهره‌ها روی صفحه شطرنج</string>
+    <string name="custom_color_picker_title">انتخاب آزاد رنگ مهره‌ها</string>
+    <string name="reset_default_color">رنگ پیش‌فرض</string>
 </resources>

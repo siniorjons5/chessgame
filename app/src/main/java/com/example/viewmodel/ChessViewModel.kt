@@ -39,6 +39,8 @@ import com.example.network.WifiMessage
 import com.example.network.WifiNetworkUtils
 import com.example.ui.theme.BoardPalette
 import com.example.ui.theme.BoardThemes
+import com.example.ui.theme.ChessPieceSets
+import com.example.ui.theme.PieceAppearanceConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -56,6 +58,7 @@ enum class AppScreen {
     JOIN_WIFI,
     BOT_SETUP,
     BOT_VS_BOT_SETUP,
+    SETTINGS,
     GAME
 }
 
@@ -116,6 +119,12 @@ data class ChessUiState(
     val localPlayerColor: PieceColor = PieceColor.WHITE,
     val boardFlipped: Boolean = false,
     val boardThemeIndex: Int = 0,
+    val pieceSetId: String = ChessPieceSets.CLASSIC_ID,
+    val whitePieceColorCol: Int = ChessPieceSets.DEFAULT_WHITE_COLOR_COL,
+    val blackPieceColorCol: Int = ChessPieceSets.DEFAULT_BLACK_COLOR_COL,
+    val pieceScaleFactor: Float = ChessPieceSets.DEFAULT_PIECE_SCALE,
+    val whitePieceCustomArgb: Long = 0L,
+    val blackPieceCustomArgb: Long = 0L,
     val soundEnabled: Boolean = true,
     val showThreatHighlights: Boolean = true,
     val boardState: BoardState = ChessEngine.initialState(),
@@ -178,6 +187,19 @@ data class ChessUiState(
     val activeBoardPalette: BoardPalette
         get() = BoardThemes[boardThemeIndex.coerceIn(0, BoardThemes.lastIndex)]
 
+    val pieceAppearance: PieceAppearanceConfig
+        get() = PieceAppearanceConfig(
+            setId = ChessPieceSets.normalizeSetId(pieceSetId),
+            whiteColorCol = whitePieceColorCol.coerceIn(0, 5),
+            blackColorCol = blackPieceColorCol.coerceIn(0, 5),
+            pieceScaleFactor = pieceScaleFactor.coerceIn(
+                ChessPieceSets.MIN_PIECE_SCALE,
+                ChessPieceSets.MAX_PIECE_SCALE
+            ),
+            whiteCustomArgb = whitePieceCustomArgb,
+            blackCustomArgb = blackPieceCustomArgb
+        )
+
     val isWifiGame: Boolean
         get() = gameMode == GameMode.WIFI_HOST || gameMode == GameMode.WIFI_GUEST
 
@@ -239,6 +261,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     private var chatDismissJob: Job? = null
     private var stickerDismissJob: Job? = null
     private var toastDismissJob: Job? = null
+    private var persistAppearanceJob: Job? = null
     private var nextChatId = 1L
 
     private val currentBotMoveLogs = mutableListOf<PendingMoveLog>()
@@ -317,6 +340,15 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                         uciThreads = recommendedNative.threads,
                         uciHashMb = recommendedNative.hashMb,
                         boardThemeIndex = profile.preferredBoardTheme.coerceIn(0, BoardThemes.lastIndex),
+                        pieceSetId = ChessPieceSets.normalizeSetId(profile.preferredPieceSetId),
+                        whitePieceColorCol = profile.preferredWhitePieceColor.coerceIn(0, 5),
+                        blackPieceColorCol = profile.preferredBlackPieceColor.coerceIn(0, 5),
+                        pieceScaleFactor = profile.preferredPieceScale.coerceIn(
+                            ChessPieceSets.MIN_PIECE_SCALE,
+                            ChessPieceSets.MAX_PIECE_SCALE
+                        ),
+                        whitePieceCustomArgb = profile.preferredWhitePieceArgb,
+                        blackPieceCustomArgb = profile.preferredBlackPieceArgb,
                         soundEnabled = profile.soundEnabled,
                         showThreatHighlights = profile.showThreatHighlights
                     )
@@ -433,6 +465,85 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val clamped = index.coerceIn(0, BoardThemes.lastIndex)
         _uiState.update { it.copy(boardThemeIndex = clamped) }
         persistProfile { it.copy(preferredBoardTheme = clamped) }
+    }
+
+    fun selectPieceSet(setId: String) {
+        val normalized = ChessPieceSets.normalizeSetId(setId)
+        _uiState.update { it.copy(pieceSetId = normalized) }
+        persistProfile { it.copy(preferredPieceSetId = normalized) }
+    }
+
+    fun selectWhitePieceColor(colIndex: Int) {
+        val clamped = colIndex.coerceIn(0, 5)
+        val current = _uiState.value
+        val newBlack = if (clamped == current.blackPieceColorCol) current.whitePieceColorCol else current.blackPieceColorCol
+        _uiState.update {
+            it.copy(
+                whitePieceColorCol = clamped,
+                blackPieceColorCol = newBlack
+            )
+        }
+        persistProfile {
+            it.copy(
+                preferredWhitePieceColor = clamped,
+                preferredBlackPieceColor = newBlack
+            )
+        }
+    }
+
+    fun selectBlackPieceColor(colIndex: Int) {
+        val clamped = colIndex.coerceIn(0, 5)
+        val current = _uiState.value
+        val newWhite = if (clamped == current.whitePieceColorCol) current.blackPieceColorCol else current.whitePieceColorCol
+        _uiState.update {
+            it.copy(
+                whitePieceColorCol = newWhite,
+                blackPieceColorCol = clamped
+            )
+        }
+        persistProfile {
+            it.copy(
+                preferredWhitePieceColor = newWhite,
+                preferredBlackPieceColor = clamped
+            )
+        }
+    }
+
+    fun updatePieceScale(scale: Float) {
+        val clamped = scale.coerceIn(ChessPieceSets.MIN_PIECE_SCALE, ChessPieceSets.MAX_PIECE_SCALE)
+        _uiState.update { it.copy(pieceScaleFactor = clamped) }
+        scheduleAppearancePersistence()
+    }
+
+    fun updateWhiteCustomColor(argb: Long) {
+        _uiState.update { it.copy(whitePieceCustomArgb = argb) }
+        scheduleAppearancePersistence()
+    }
+
+    fun updateBlackCustomColor(argb: Long) {
+        _uiState.update { it.copy(blackPieceCustomArgb = argb) }
+        scheduleAppearancePersistence()
+    }
+
+    private fun scheduleAppearancePersistence() {
+        persistAppearanceJob?.cancel()
+        persistAppearanceJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(150L)
+            val snapshot = _uiState.value
+            runCatching {
+                localRepository.updateProfile {
+                    it.copy(
+                        preferredPieceScale = snapshot.pieceScaleFactor,
+                        preferredWhitePieceArgb = snapshot.whitePieceCustomArgb,
+                        preferredBlackPieceArgb = snapshot.blackPieceCustomArgb
+                    )
+                }
+            }
+        }
+    }
+
+    fun openSettingsScreen() {
+        _uiState.update { it.copy(screen = AppScreen.SETTINGS) }
     }
 
     fun toggleSound() {

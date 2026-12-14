@@ -1,18 +1,28 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -20,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import com.example.chess.ChessPiece
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
+import com.example.ui.theme.ChessPieceSets
+import com.example.ui.theme.LocalPieceAppearance
+import com.example.ui.theme.PieceAppearanceConfig
 
 enum class PieceVisualState {
     NORMAL,
@@ -32,15 +45,56 @@ fun ChessPieceIcon(
     piece: ChessPiece,
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
-    visualState: PieceVisualState = PieceVisualState.NORMAL
+    visualState: PieceVisualState = PieceVisualState.NORMAL,
+    appearanceOverride: PieceAppearanceConfig? = null
 ) {
     val pieceLabel = "${pieceColorFa(piece.color)} ${pieceTypeFa(piece.type)}"
-    Canvas(
-        modifier = modifier
-            .size(size)
-            .semantics { contentDescription = pieceLabel }
-    ) {
-        drawChessPiece(piece, visualState)
+    val appearance = appearanceOverride ?: LocalPieceAppearance.current
+    val customArgb = appearance.customArgbFor(piece.color)
+    val customColor = appearance.customColorFor(piece.color)
+
+    val spriteBitmap = if (appearance.setId != ChessPieceSets.CLASSIC_ID) {
+        rememberPieceSprite(
+            setId = appearance.setId,
+            type = piece.type,
+            colorCol = appearance.colorColumnFor(piece.color),
+            customArgb = customArgb
+        )
+    } else {
+        null
+    }
+
+    if (spriteBitmap != null) {
+        val stateTint = when (visualState) {
+            PieceVisualState.SELECTED_GREEN -> ColorFilter.tint(Color(0x302ECC71), BlendMode.SrcAtop)
+            PieceVisualState.THREATENED_RED -> ColorFilter.tint(Color(0x42FF3B3B), BlendMode.SrcAtop)
+            PieceVisualState.NORMAL -> null
+        }
+        val stateScale = if (visualState == PieceVisualState.SELECTED_GREEN) 1.07f else 1f
+        Box(
+            modifier = modifier
+                .size(size)
+                .semantics { contentDescription = pieceLabel }
+        ) {
+            Image(
+                bitmap = spriteBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High,
+                colorFilter = stateTint,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(stateScale)
+            )
+        }
+    } else {
+        Canvas(
+            modifier = modifier
+                .size(size)
+                .semantics { contentDescription = pieceLabel }
+        ) {
+            drawChessPiece(piece, visualState, customColor)
+        }
     }
 }
 
@@ -60,7 +114,8 @@ fun pieceColorFa(color: PieceColor): String = when (color) {
 
 fun DrawScope.drawChessPiece(
     piece: ChessPiece,
-    visualState: PieceVisualState = PieceVisualState.NORMAL
+    visualState: PieceVisualState = PieceVisualState.NORMAL,
+    customColor: Color? = null
 ) {
     val w = size.width
     val h = size.height
@@ -95,7 +150,17 @@ fun DrawScope.drawChessPiece(
             )
         }
 
-        PieceVisualState.NORMAL -> if (isWhite) {
+        PieceVisualState.NORMAL -> if (customColor != null) {
+            Brush.linearGradient(
+                colors = listOf(
+                    lerp(customColor, Color.White, 0.42f),
+                    customColor,
+                    lerp(customColor, Color.Black, 0.44f)
+                ),
+                start = Offset(w * 0.2f, h * 0.1f),
+                end = Offset(w * 0.85f, h * 0.92f)
+            )
+        } else if (isWhite) {
             Brush.linearGradient(
                 colors = listOf(Color(0xFFFFFBF2), Color(0xFFF3E2C5), Color(0xFFD6B98C)),
                 start = Offset(w * 0.2f, h * 0.1f),
@@ -110,16 +175,27 @@ fun DrawScope.drawChessPiece(
         }
     }
 
+    val customIsBright = customColor != null && customColor.luminance() > 0.36f
     val strokeColor = when (visualState) {
         PieceVisualState.SELECTED_GREEN -> if (isWhite) Color(0xFF0D5930) else Color(0xFF5BF29F)
         PieceVisualState.THREATENED_RED -> if (isWhite) Color(0xFF7D0E14) else Color(0xFFFF7A80)
-        PieceVisualState.NORMAL -> if (isWhite) Color(0xFF3E2918) else Color(0xFFE0B870)
+        PieceVisualState.NORMAL -> when {
+            customColor != null && customIsBright -> lerp(customColor, Color.Black, 0.72f)
+            customColor != null -> lerp(customColor, Color.White, 0.68f)
+            isWhite -> Color(0xFF3E2918)
+            else -> Color(0xFFE0B870)
+        }
     }
 
     val accentColor = when (visualState) {
         PieceVisualState.SELECTED_GREEN -> Color(0xFF2ECC71)
         PieceVisualState.THREATENED_RED -> Color(0xFFFF5252)
-        PieceVisualState.NORMAL -> if (isWhite) Color(0xFF9C7244) else Color(0xFFE7C582)
+        PieceVisualState.NORMAL -> when {
+            customColor != null && customIsBright -> lerp(customColor, Color.Black, 0.35f)
+            customColor != null -> lerp(customColor, Color.White, 0.48f)
+            isWhite -> Color(0xFF9C7244)
+            else -> Color(0xFFE7C582)
+        }
     }
 
     val strokeWidth = (w * 0.044f).coerceIn(1.3f, 3.4f)

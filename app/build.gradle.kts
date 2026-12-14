@@ -46,7 +46,7 @@ android {
   }
 
   androidResources {
-    noCompress += listOf("nnue")
+    noCompress += listOf("nnue", "webp")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

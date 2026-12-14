@@ -126,7 +126,11 @@ fun GameScreen(
     onOfferDraw: () -> Unit,
     onResign: () -> Unit,
     onFlipBoard: () -> Unit,
-    onCycleTheme: () -> Unit,
+    onSelectBoardTheme: (Int) -> Unit,
+    onSelectPieceSet: (String) -> Unit,
+    onUpdatePieceScale: (Float) -> Unit,
+    onUpdateWhiteCustomColor: (Long) -> Unit,
+    onUpdateBlackCustomColor: (Long) -> Unit,
     onToggleSound: () -> Unit,
     onToggleThreatHighlights: () -> Unit,
     onRematch: () -> Unit,
@@ -146,6 +150,7 @@ fun GameScreen(
     var showExitConfirm by remember { mutableStateOf(false) }
     var showChatDialog by remember { mutableStateOf(false) }
     var showLiveArenaSettings by remember { mutableStateOf(false) }
+    var showAppearanceDialog by remember { mutableStateOf(false) }
 
     val handleExitRequest = {
         if (!uiState.boardState.status.isGameOver && !uiState.opponentDisconnected) {
@@ -227,7 +232,7 @@ fun GameScreen(
                             threatCount = threatenedSquares.size,
                             onToggleSound = onToggleSound,
                             onToggleThreatHighlights = onToggleThreatHighlights,
-                            onCycleTheme = onCycleTheme,
+                            onOpenAppearance = { showAppearanceDialog = true },
                             onBackClick = handleExitRequest
                         )
 
@@ -304,7 +309,7 @@ fun GameScreen(
                             threatCount = threatenedSquares.size,
                             onToggleSound = onToggleSound,
                             onToggleThreatHighlights = onToggleThreatHighlights,
-                            onCycleTheme = onCycleTheme,
+                            onOpenAppearance = { showAppearanceDialog = true },
                             onBackClick = handleExitRequest
                         )
 
@@ -587,6 +592,18 @@ fun GameScreen(
             onDismiss = { showLiveArenaSettings = false }
         )
     }
+
+    if (showAppearanceDialog) {
+        InGameAppearanceDialog(
+            uiState = uiState,
+            onSelectPieceSet = onSelectPieceSet,
+            onUpdatePieceScale = onUpdatePieceScale,
+            onUpdateWhiteCustomColor = onUpdateWhiteCustomColor,
+            onUpdateBlackCustomColor = onUpdateBlackCustomColor,
+            onSelectBoardTheme = onSelectBoardTheme,
+            onDismiss = { showAppearanceDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -595,7 +612,7 @@ private fun GameHeaderBar(
     threatCount: Int,
     onToggleSound: () -> Unit,
     onToggleThreatHighlights: () -> Unit,
-    onCycleTheme: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onBackClick: () -> Unit
 ) {
     Row(
@@ -717,14 +734,14 @@ private fun GameHeaderBar(
             }
 
             IconButton(
-                onClick = onCycleTheme,
+                onClick = onOpenAppearance,
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("cycle_board_theme_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Palette,
-                    contentDescription = stringResource(R.string.board_theme),
+                    contentDescription = stringResource(R.string.piece_character_title),
                     tint = AntiqueGoldLight
                 )
             }

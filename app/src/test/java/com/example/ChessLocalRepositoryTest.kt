@@ -53,6 +53,12 @@ class ChessLocalRepositoryTest {
                 preferredBotMode = "FIXED",
                 preferredFixedTier = 8,
                 preferredResourceProfile = "MAXIMUM_STRENGTH",
+                preferredPieceSetId = "heroic_lion",
+                preferredWhitePieceColor = 3,
+                preferredBlackPieceColor = 0,
+                preferredPieceScale = 1.12f,
+                preferredWhitePieceArgb = 0xFF00BCD4L,
+                preferredBlackPieceArgb = 0xFFE91E63L,
                 soundEnabled = false,
                 showThreatHighlights = false
             )
@@ -63,6 +69,12 @@ class ChessLocalRepositoryTest {
         assertEquals("FIXED", observed.preferredBotMode)
         assertEquals(8, observed.preferredFixedTier)
         assertEquals("MAXIMUM_STRENGTH", observed.preferredResourceProfile)
+        assertEquals("heroic_lion", observed.preferredPieceSetId)
+        assertEquals(3, observed.preferredWhitePieceColor)
+        assertEquals(0, observed.preferredBlackPieceColor)
+        assertEquals(1.12f, observed.preferredPieceScale, 0.001f)
+        assertEquals(0xFF00BCD4L, observed.preferredWhitePieceArgb)
+        assertEquals(0xFFE91E63L, observed.preferredBlackPieceArgb)
         assertEquals(false, observed.soundEnabled)
         assertEquals(false, observed.showThreatHighlights)
     }

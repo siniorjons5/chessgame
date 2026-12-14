@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
@@ -72,6 +73,7 @@ import com.example.ui.components.ChessPieceIcon
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
 import com.example.ui.theme.BoardThemes
+import com.example.ui.theme.ChessPieceSets
 import com.example.ui.theme.EspressoBg
 import com.example.ui.theme.JadeContainer
 import com.example.ui.theme.JadeEmerald
@@ -90,6 +92,7 @@ fun LobbyScreen(
     uiState: ChessUiState,
     onUpdateName: (String) -> Unit,
     onSelectBoardTheme: (Int) -> Unit,
+    onOpenSettings: () -> Unit,
     onRefreshNetwork: () -> Unit,
     onBotSetupClick: () -> Unit,
     onBotVsBotClick: () -> Unit,
@@ -171,11 +174,35 @@ fun LobbyScreen(
                         }
                     }
 
-                    WifiStatusChip(
-                        ipAddress = uiState.localIpAddress,
-                        isAvailable = uiState.isLocalNetworkAvailable,
-                        onRefresh = onRefreshNetwork
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WifiStatusChip(
+                            ipAddress = uiState.localIpAddress,
+                            isAvailable = uiState.isLocalNetworkAvailable,
+                            onRefresh = onRefreshNetwork
+                        )
+                        Surface(
+                            color = WalnutElevated,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, AntiqueGold.copy(alpha = 0.55f), CircleShape)
+                                .clickable(onClick = onOpenSettings)
+                                .testTag("open_settings_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = stringResource(R.string.settings_title),
+                                    tint = AntiqueGoldLight,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(28.dp))
@@ -352,6 +379,60 @@ fun LobbyScreen(
                                     )
                                 }
                             }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Quick link to Settings -> Chess Piece Character Selector
+                        val activePieceSet = remember(uiState.pieceSetId) {
+                            ChessPieceSets.findById(uiState.pieceSetId)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(WalnutElevated)
+                                .border(1.dp, AntiqueGold.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable(onClick = onOpenSettings)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("lobby_piece_set_button"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(uiState.activeBoardPalette.darkSquare)
+                                    .border(1.dp, uiState.activeBoardPalette.frameInner, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ChessPieceIcon(
+                                    piece = ChessPiece(PieceType.KING, PieceColor.WHITE),
+                                    size = 36.dp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.piece_character_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = WarmIvory,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "طرح فعلی: ${activePieceSet.titleFa} (۱۵ کاراکتر + کلاسیک)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AntiqueGoldLight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = stringResource(R.string.settings_title),
+                                tint = AntiqueGoldLight,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }

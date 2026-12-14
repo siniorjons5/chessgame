@@ -12,12 +12,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.components.PreloadActivePieceSetEffect
 import com.example.ui.screens.BotSetupScreen
 import com.example.ui.screens.BotVsBotSetupScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.HostWifiScreen
 import com.example.ui.screens.JoinWifiScreen
 import com.example.ui.screens.LobbyScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.LocalPieceAppearance
 import com.example.ui.theme.WifiChessTheme
 import com.example.viewmodel.AppScreen
 import com.example.viewmodel.ChessViewModel
@@ -41,19 +44,44 @@ fun WifiChessApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    PreloadActivePieceSetEffect(
+        setId = uiState.pieceSetId,
+        whiteColorCol = uiState.whitePieceColorCol,
+        blackColorCol = uiState.blackPieceColorCol,
+        whiteCustomArgb = uiState.whitePieceCustomArgb,
+        blackCustomArgb = uiState.blackPieceCustomArgb
+    )
+
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl,
+        LocalPieceAppearance provides uiState.pieceAppearance
+    ) {
         WifiChessTheme {
             when (uiState.screen) {
                 AppScreen.LOBBY -> LobbyScreen(
                     uiState = uiState,
                     onUpdateName = viewModel::updatePlayerName,
                     onSelectBoardTheme = viewModel::selectBoardTheme,
+                    onOpenSettings = viewModel::openSettingsScreen,
                     onRefreshNetwork = viewModel::refreshNetworkStatus,
                     onBotSetupClick = viewModel::openBotSetupScreen,
                     onBotVsBotClick = viewModel::openBotVsBotSetupScreen,
                     onHostWifiClick = viewModel::openHostWifiScreen,
                     onJoinWifiClick = viewModel::openJoinWifiScreen,
                     onLocalPassPlayClick = viewModel::startLocalPassAndPlay
+                )
+
+                AppScreen.SETTINGS -> SettingsScreen(
+                    uiState = uiState,
+                    onUpdateName = viewModel::updatePlayerName,
+                    onSelectPieceSet = viewModel::selectPieceSet,
+                    onUpdatePieceScale = viewModel::updatePieceScale,
+                    onUpdateWhiteCustomColor = viewModel::updateWhiteCustomColor,
+                    onUpdateBlackCustomColor = viewModel::updateBlackCustomColor,
+                    onSelectBoardTheme = viewModel::selectBoardTheme,
+                    onToggleSound = viewModel::toggleSound,
+                    onToggleThreatHighlights = viewModel::toggleThreatHighlights,
+                    onBack = viewModel::navigateBackToLobby
                 )
 
                 AppScreen.HOST_WIFI -> HostWifiScreen(
@@ -113,7 +141,11 @@ fun WifiChessApp(
                     onOfferDraw = viewModel::offerDraw,
                     onResign = viewModel::resignGame,
                     onFlipBoard = viewModel::flipBoard,
-                    onCycleTheme = viewModel::cycleBoardTheme,
+                    onSelectBoardTheme = viewModel::selectBoardTheme,
+                    onSelectPieceSet = viewModel::selectPieceSet,
+                    onUpdatePieceScale = viewModel::updatePieceScale,
+                    onUpdateWhiteCustomColor = viewModel::updateWhiteCustomColor,
+                    onUpdateBlackCustomColor = viewModel::updateBlackCustomColor,
                     onToggleSound = viewModel::toggleSound,
                     onToggleThreatHighlights = viewModel::toggleThreatHighlights,
                     onRematch = viewModel::requestRematch,

@@ -43,7 +43,9 @@ import com.example.chess.ChessMove
 import com.example.chess.Square
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.BoardPalette
+import com.example.ui.theme.ChessPieceSets
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalPieceAppearance
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -71,6 +73,8 @@ fun ChessBoardView(
 ) {
     val legalTargets = remember(legalMoves) { legalMoves.map { it.to }.toSet() }
     val lastMove = boardState.lastMove
+    val pieceScale = LocalPieceAppearance.current.pieceScaleFactor
+        .coerceIn(ChessPieceSets.MIN_PIECE_SCALE, ChessPieceSets.MAX_PIECE_SCALE)
 
     // Chessboard coordinates always follow international LTR file ordering (a..h)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -211,7 +215,7 @@ fun ChessBoardView(
                                     if (piece != null) {
                                         ChessPieceIcon(
                                             piece = piece,
-                                            size = squareSize * 0.86f,
+                                            size = squareSize * (0.86f * pieceScale).coerceIn(0.55f, 0.99f),
                                             visualState = pieceVisualState
                                         )
                                     }
