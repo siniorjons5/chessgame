@@ -17,8 +17,6 @@ import com.example.bot.core.BotEngineId
 import com.example.bot.core.BotEngineRegistry
 import com.example.bot.core.BotMoveRequest
 import com.example.bot.core.EngineResourceProfile
-import com.example.bot.core.NativeEngineOptions
-import com.example.bot.stockfish.StockfishNnueManager
 import com.example.chess.BoardState
 import com.example.chess.ChessEngine
 import com.example.chess.ChessMove
@@ -145,9 +143,8 @@ data class ChessUiState(
     val latestSticker: StickerOverlay? = null,
     val opponentDisconnected: Boolean = false,
     val waitingForOfferResponse: Boolean = false,
-    // Phase 1 Bot & Room Profile State
+    // Bot & Room Profile State
     val selectedEngineId: BotEngineId = BotEngineId.KOTLIN_CUSTOM,
-    val isStockfishAvailable: Boolean = false,
     val botDifficultyMode: BotDifficultyMode = BotDifficultyMode.ADAPTIVE,
     val fixedBotTier: Int = 5,
     val engineResourceProfile: EngineResourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
@@ -160,29 +157,14 @@ data class ChessUiState(
     val botLosses: Int = 0,
     val averageMoveQuality: Float = 0f,
     val recentBotGames: List<BotGameRecordEntity> = emptyList(),
-    // Phase 2 Official Stockfish 17 UCI Controls (UCI_LimitStrength OFF by default)
-    val uciThreads: Int = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH).threads,
-    val uciHashMb: Int = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH).hashMb,
-    val uciMultiPv: Int = 1,
-    val uciThinkTimeMs: Long = 0L, // 0L = auto by tier & resource profile
-    val uciLimitStrengthEnabled: Boolean = false,
-    val uciTargetElo: Int = 1800,
-    val maxSafeThreads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8),
-    val stockfishDiagnosticNote: String? = null,
     // Bot vs Bot Arena State
-    val whiteBotConfig: ArenaBotConfig = BotArenaPolicy.defaultWhiteConfig(
-        stockfishAvailable = false,
-        maxSafeThreads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
-    ),
-    val blackBotConfig: ArenaBotConfig = BotArenaPolicy.defaultBlackConfig(
-        stockfishAvailable = false,
-        maxSafeThreads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
-    ),
+    val whiteBotConfig: ArenaBotConfig = BotArenaPolicy.defaultWhiteConfig(),
+    val blackBotConfig: ArenaBotConfig = BotArenaPolicy.defaultBlackConfig(),
     val botMatchPacingMs: Long = 500L,
     val isBotMatchPaused: Boolean = false,
     val botMatchTelemetry: BotVsBotTelemetry? = null,
-    val arenaWhiteName: String = "Kotlin · سطح ۶",
-    val arenaBlackName: String = "Kotlin · سطح ۸"
+    val arenaWhiteName: String = BotArenaPolicy.defaultWhiteConfig().displayLabel(),
+    val arenaBlackName: String = BotArenaPolicy.defaultBlackConfig().displayLabel()
 ) {
     val activeBoardPalette: BoardPalette
         get() = BoardThemes[boardThemeIndex.coerceIn(0, BoardThemes.lastIndex)]
@@ -239,19 +221,15 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         ChessLocalRepository(db.playerProfileDao(), db.botGameHistoryDao())
     }
 
-    private val initialStockfishAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-    private val initialMaxSafeThreads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8)
-    private val initialWhiteArena = BotArenaPolicy.defaultWhiteConfig(initialStockfishAvailable, initialMaxSafeThreads)
-    private val initialBlackArena = BotArenaPolicy.defaultBlackConfig(initialStockfishAvailable, initialMaxSafeThreads)
+    private val initialWhiteArena = BotArenaPolicy.defaultWhiteConfig()
+    private val initialBlackArena = BotArenaPolicy.defaultBlackConfig()
 
     private val _uiState = MutableStateFlow(
         ChessUiState(
-            isStockfishAvailable = initialStockfishAvailable,
-            stockfishDiagnosticNote = engineRegistry.stockfishDiagnosticReason(),
             whiteBotConfig = initialWhiteArena,
             blackBotConfig = initialBlackArena,
-            arenaWhiteName = initialWhiteArena.displayLabel(initialStockfishAvailable),
-            arenaBlackName = initialBlackArena.displayLabel(initialStockfishAvailable)
+            arenaWhiteName = initialWhiteArena.displayLabel(),
+            arenaBlackName = initialBlackArena.displayLabel()
         )
     )
     val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
@@ -317,13 +295,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             localRepository.profileFlow.collect { profile ->
-                val engineId = runCatching { BotEngineId.valueOf(profile.preferredEngineId) }
-                    .getOrDefault(BotEngineId.KOTLIN_CUSTOM)
+                val engineId = engineRegistry.resolveEngineByIdName(profile.preferredEngineId).engine.engineId
                 val botMode = runCatching { BotDifficultyMode.valueOf(profile.preferredBotMode) }
                     .getOrDefault(BotDifficultyMode.ADAPTIVE)
                 val resProfile = runCatching { EngineResourceProfile.valueOf(profile.preferredResourceProfile) }
                     .getOrDefault(EngineResourceProfile.EFFICIENT_STRENGTH)
-                val recommendedNative = AdaptiveMoveResponsePolicy.nativeOptionsFor(resProfile)
 
                 _uiState.update {
                     it.copy(
@@ -337,8 +313,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                         botDifficultyMode = botMode,
                         fixedBotTier = profile.preferredFixedTier.coerceIn(1, 10),
                         engineResourceProfile = resProfile,
-                        uciThreads = recommendedNative.threads,
-                        uciHashMb = recommendedNative.hashMb,
                         boardThemeIndex = profile.preferredBoardTheme.coerceIn(0, BoardThemes.lastIndex),
                         pieceSetId = ChessPieceSets.normalizeSetId(profile.preferredPieceSetId),
                         whitePieceColorCol = profile.preferredWhitePieceColor.coerceIn(0, 5),
@@ -389,19 +363,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectEngineId(engineId: BotEngineId) {
-        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-        val diagNote = engineRegistry.stockfishDiagnosticReason()
-        if (engineId == BotEngineId.STOCKFISH_JNI && !sfAvailable) {
-            showToast(diagNote ?: "Stockfish 17 روی این دستگاه در دسترس نیست؛ موتور اختصاصی Kotlin فعال می‌شود")
+        val resolved = engineRegistry.resolveEngine(engineId)
+        val effectiveId = resolved.engine.engineId
+        if (resolved.fellBackToDefault) {
+            showToast("موتور انتخابی در دسترس نیست؛ موتور اختصاصی Kotlin فعال شد")
         }
-        _uiState.update {
-            it.copy(
-                selectedEngineId = engineId,
-                isStockfishAvailable = sfAvailable,
-                stockfishDiagnosticNote = diagNote
-            )
-        }
-        persistProfile { it.copy(preferredEngineId = engineId.name) }
+        _uiState.update { it.copy(selectedEngineId = effectiveId) }
+        persistProfile { it.copy(preferredEngineId = effectiveId.name) }
     }
 
     fun selectBotDifficultyMode(mode: BotDifficultyMode) {
@@ -416,44 +384,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectEngineResourceProfile(profile: EngineResourceProfile) {
-        val recommended = AdaptiveMoveResponsePolicy.nativeOptionsFor(profile)
-        _uiState.update {
-            it.copy(
-                engineResourceProfile = profile,
-                uciThreads = recommended.threads,
-                uciHashMb = recommended.hashMb
-            )
-        }
+        _uiState.update { it.copy(engineResourceProfile = profile) }
         persistProfile { it.copy(preferredResourceProfile = profile.name) }
-    }
-
-    fun updateUciThreads(threads: Int) {
-        val maxSafe = _uiState.value.maxSafeThreads.coerceAtLeast(1)
-        _uiState.update { it.copy(uciThreads = threads.coerceIn(1, maxSafe)) }
-    }
-
-    fun updateUciHashMb(hashMb: Int) {
-        _uiState.update { it.copy(uciHashMb = hashMb.coerceIn(16, 256)) }
-    }
-
-    fun updateUciMultiPv(multiPv: Int) {
-        _uiState.update { it.copy(uciMultiPv = multiPv.coerceIn(1, 4)) }
-    }
-
-    fun updateUciThinkTimeMs(ms: Long) {
-        _uiState.update { it.copy(uciThinkTimeMs = ms.coerceIn(0L, 10_000L)) }
-    }
-
-    fun toggleUciLimitStrength(enabled: Boolean) {
-        _uiState.update { it.copy(uciLimitStrengthEnabled = enabled) }
-    }
-
-    fun updateUciTargetElo(elo: Int) {
-        _uiState.update { it.copy(uciTargetElo = elo.coerceIn(1320, 3190)) }
-    }
-
-    fun loadStockfishGplLicenseText(): String {
-        return StockfishNnueManager.loadGplLicenseText(getApplication<Application>().applicationContext)
     }
 
     fun cycleBoardTheme() {
@@ -602,53 +534,35 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         cancelBotThinking()
         stopClock()
         wifiManager.stopAll(emitDisconnect = false)
-        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-        val diagNote = engineRegistry.stockfishDiagnosticReason()
         _uiState.update {
             it.copy(
                 screen = AppScreen.BOT_VS_BOT_SETUP,
                 opponentDisconnected = false,
                 isBotMatchPaused = false,
-                isStockfishAvailable = sfAvailable,
-                stockfishDiagnosticNote = diagNote,
-                arenaWhiteName = it.whiteBotConfig.displayLabel(sfAvailable),
-                arenaBlackName = it.blackBotConfig.displayLabel(sfAvailable)
+                arenaWhiteName = it.whiteBotConfig.displayLabel(),
+                arenaBlackName = it.blackBotConfig.displayLabel()
             )
         }
     }
 
     fun updateWhiteBotConfig(transform: (ArenaBotConfig) -> ArenaBotConfig) {
         val current = _uiState.value
-        val updated = transform(current.whiteBotConfig).clamped(current.maxSafeThreads)
-        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-        val diagNote = engineRegistry.stockfishDiagnosticReason()
-        if (updated.engineId == BotEngineId.STOCKFISH_JNI && !sfAvailable && current.whiteBotConfig.engineId != BotEngineId.STOCKFISH_JNI) {
-            showToast(diagNote ?: "Stockfish 17 در دسترس نیست؛ موتور Kotlin برای سفید اجرا می‌شود")
-        }
+        val updated = transform(current.whiteBotConfig).clamped()
         _uiState.update {
             it.copy(
                 whiteBotConfig = updated,
-                isStockfishAvailable = sfAvailable,
-                stockfishDiagnosticNote = diagNote,
-                arenaWhiteName = updated.displayLabel(sfAvailable)
+                arenaWhiteName = updated.displayLabel()
             )
         }
     }
 
     fun updateBlackBotConfig(transform: (ArenaBotConfig) -> ArenaBotConfig) {
         val current = _uiState.value
-        val updated = transform(current.blackBotConfig).clamped(current.maxSafeThreads)
-        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-        val diagNote = engineRegistry.stockfishDiagnosticReason()
-        if (updated.engineId == BotEngineId.STOCKFISH_JNI && !sfAvailable && current.blackBotConfig.engineId != BotEngineId.STOCKFISH_JNI) {
-            showToast(diagNote ?: "Stockfish 17 در دسترس نیست؛ موتور Kotlin برای سیاه اجرا می‌شود")
-        }
+        val updated = transform(current.blackBotConfig).clamped()
         _uiState.update {
             it.copy(
                 blackBotConfig = updated,
-                isStockfishAvailable = sfAvailable,
-                stockfishDiagnosticNote = diagNote,
-                arenaBlackName = updated.displayLabel(sfAvailable)
+                arenaBlackName = updated.displayLabel()
             )
         }
     }
@@ -660,24 +574,21 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 whiteBotConfig = newWhite,
                 blackBotConfig = newBlack,
-                arenaWhiteName = newWhite.displayLabel(state.isStockfishAvailable),
-                arenaBlackName = newBlack.displayLabel(state.isStockfishAvailable)
+                arenaWhiteName = newWhite.displayLabel(),
+                arenaBlackName = newBlack.displayLabel()
             )
         }
         showToast("تنظیمات ربات سفید و سیاه جابه‌جا شد")
     }
 
     fun applyArenaPreset(preset: ArenaMatchPreset) {
-        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-        val maxSafe = _uiState.value.maxSafeThreads
-        val (whiteCfg, blackCfg) = BotArenaPolicy.applyPreset(preset, sfAvailable, maxSafe)
+        val (whiteCfg, blackCfg) = BotArenaPolicy.applyPreset(preset)
         _uiState.update {
             it.copy(
-                isStockfishAvailable = sfAvailable,
                 whiteBotConfig = whiteCfg,
                 blackBotConfig = blackCfg,
-                arenaWhiteName = whiteCfg.displayLabel(sfAvailable),
-                arenaBlackName = blackCfg.displayLabel(sfAvailable)
+                arenaWhiteName = whiteCfg.displayLabel(),
+                arenaBlackName = blackCfg.displayLabel()
             )
         }
         showToast("پیش‌تنظیم «${preset.titleFa}» اعمال شد")
@@ -693,12 +604,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         wifiManager.stopAll(emitDisconnect = false)
 
         val state = _uiState.value
-        val sfAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
         val timeMs = state.timeControlSeconds * 1000L
-        val whiteLabel = state.whiteBotConfig.displayLabel(sfAvailable)
-        val blackLabel = state.blackBotConfig.displayLabel(sfAvailable)
-        val requestedSfUnavailable = !sfAvailable &&
-            (state.whiteBotConfig.engineId == BotEngineId.STOCKFISH_JNI || state.blackBotConfig.engineId == BotEngineId.STOCKFISH_JNI)
+        val whiteLabel = state.whiteBotConfig.displayLabel()
+        val blackLabel = state.blackBotConfig.displayLabel()
 
         _uiState.update {
             it.copy(
@@ -723,14 +631,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 isBotMatchPaused = false,
                 lastMoveAssessment = null,
                 botMatchTelemetry = null,
-                isStockfishAvailable = sfAvailable,
                 arenaWhiteName = whiteLabel,
                 arenaBlackName = blackLabel
             )
-        }
-
-        if (requestedSfUnavailable) {
-            showToast("موتور Stockfish 17 روی این دستگاه در دسترس نیست — جایگزینی خودکار با Kotlin انجام شد")
         }
 
         startClockIfNeeded()
@@ -834,8 +737,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        if (resolvedEngine.fellBackToKotlin) {
-            showToast("موتور Stockfish بومی نصب نیست — بازی با موتور اختصاصی Kotlin شروع شد")
+        if (resolvedEngine.fellBackToDefault) {
+            showToast("موتور پیش‌فرض اختصاصی Kotlin انتخاب شد")
         }
 
         startClockIfNeeded()
@@ -1051,7 +954,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isBotThinking = true) }
 
         val snapshot = _uiState.value
-        var activeEngine = engineRegistry.resolveEngine(snapshot.selectedEngineId).engine
+        val activeEngine = engineRegistry.resolveEngine(snapshot.selectedEngineId).engine
 
         botThinkingJob = viewModelScope.launch(Dispatchers.Default) {
             val startTime = System.currentTimeMillis()
@@ -1066,17 +969,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                     playedMove = playedMove,
                     playedNotation = playedNotation
                 )
-                if (activeEngine.engineId == BotEngineId.STOCKFISH_JNI && !activeEngine.isAvailable()) {
-                    activeEngine = engineRegistry.fallbackKotlinEngine
-                    _uiState.update { it.copy(isStockfishAvailable = false) }
-                    assessment = MoveQualityEvaluator.evaluatePlayerMove(
-                        engine = activeEngine,
-                        stateBeforeMove = stateBeforePlayerMove,
-                        stateAfterMove = currentBoardAfterPlayer,
-                        playedMove = playedMove,
-                        playedNotation = playedNotation
-                    )
-                }
             }
             if (!isActive) return@launch
 
@@ -1086,22 +978,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 fixedTier = snapshot.fixedBotTier,
                 lastPlayerMoveScore = assessment?.score1To10
             )
-            val baseProfile = AdaptiveMoveResponsePolicy.profileForTier(
+            val responseProfile = AdaptiveMoveResponsePolicy.profileForTier(
                 tier = replyTier,
                 resourceProfile = snapshot.engineResourceProfile
-            )
-            val responseProfile = if (snapshot.uciThinkTimeMs > 0L) {
-                baseProfile.copy(maxThinkTimeMs = snapshot.uciThinkTimeMs)
-            } else {
-                baseProfile
-            }
-            val nativeOptions = NativeEngineOptions(
-                resourceProfile = snapshot.engineResourceProfile,
-                limitStrength = snapshot.uciLimitStrengthEnabled,
-                uciElo = if (snapshot.uciLimitStrengthEnabled) snapshot.uciTargetElo else null,
-                threads = snapshot.uciThreads,
-                hashMb = snapshot.uciHashMb,
-                multiPv = snapshot.uciMultiPv
             )
 
             if (assessment != null) {
@@ -1122,25 +1001,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(currentBotTier = replyTier) }
             }
 
-            // 3) Run engine search on Dispatchers.Default with automatic runtime fallback to Kotlin
+            // 3) Run Pure Kotlin engine search on Dispatchers.Default
             val moveRequest = BotMoveRequest(
                 boardState = currentBoardAfterPlayer,
-                profile = responseProfile,
-                nativeOptions = nativeOptions
+                profile = responseProfile
             )
-            var result = activeEngine.findBestMove(moveRequest)
-            if (result == null && isActive && activeEngine.engineId == BotEngineId.STOCKFISH_JNI) {
-                val sfStillAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-                val diag = engineRegistry.stockfishDiagnosticReason()
-                _uiState.update {
-                    it.copy(
-                        isStockfishAvailable = sfStillAvailable,
-                        stockfishDiagnosticNote = diag
-                    )
-                }
-                showToast(diag ?: "موتور Stockfish 17 پاسخ نداد؛ موتور اختصاصی Kotlin جایگزین شد")
-                result = engineRegistry.fallbackKotlinEngine.findBestMove(moveRequest)
-            }
+            val result = activeEngine.findBestMove(moveRequest)
+                ?: engineRegistry.defaultKotlinEngine.findBestMove(moveRequest)
             if (!isActive) return@launch
 
             // 4) Natural pacing delay so bot replies never feel jarring
@@ -1195,7 +1062,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     private fun launchBotVsBotLoop(singleStep: Boolean) {
         cancelBotThinking()
         botThinkingJob = viewModelScope.launch(Dispatchers.Default) {
-            var fallbackNotified = false
             while (isActive) {
                 val snapshot = _uiState.value
                 if (!snapshot.isBotVsBotGame ||
@@ -1218,34 +1084,14 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(isBotThinking = true) }
 
                 val resolved = engineRegistry.resolveEngine(activeConfig.engineId)
-                var activeEngine = resolved.engine
+                val activeEngine = resolved.engine
                 val moveRequest = BotMoveRequest(
                     boardState = currentBoard,
-                    profile = activeConfig.toResponseProfile(),
-                    nativeOptions = activeConfig.toNativeOptions()
+                    profile = activeConfig.toResponseProfile()
                 )
 
                 val turnStartMs = System.currentTimeMillis()
-                var result = activeEngine.findBestMove(moveRequest)
-
-                if (result == null && isActive && activeEngine.engineId == BotEngineId.STOCKFISH_JNI) {
-                    val sfStillAvailable = engineRegistry.isEngineAvailable(BotEngineId.STOCKFISH_JNI)
-                    val diag = engineRegistry.stockfishDiagnosticReason()
-                    _uiState.update {
-                        it.copy(
-                            isStockfishAvailable = sfStillAvailable,
-                            stockfishDiagnosticNote = diag,
-                            arenaWhiteName = it.whiteBotConfig.displayLabel(sfStillAvailable),
-                            arenaBlackName = it.blackBotConfig.displayLabel(sfStillAvailable)
-                        )
-                    }
-                    if (!fallbackNotified) {
-                        fallbackNotified = true
-                        showToast(diag ?: "Stockfish 17 پاسخ نداد؛ موتور Kotlin جایگزین شد")
-                    }
-                    activeEngine = engineRegistry.fallbackKotlinEngine
-                    result = activeEngine.findBestMove(moveRequest)
-                }
+                val result = activeEngine.findBestMove(moveRequest)
 
                 if (!isActive) {
                     _uiState.update { it.copy(isBotThinking = false) }
@@ -1284,7 +1130,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 val whiteEvalCp = BotArenaPolicy.normalizeWhiteEvalCp(moverColor, result?.evalCp ?: 0)
                 val telemetry = BotVsBotTelemetry(
                     moverColor = moverColor,
-                    engineLabel = activeConfig.displayLabel(activeEngine.engineId == BotEngineId.STOCKFISH_JNI),
+                    engineLabel = activeConfig.displayLabel(),
                     moveNotation = notation,
                     whiteEvalCp = whiteEvalCp,
                     depthReached = result?.depthReached ?: 0,

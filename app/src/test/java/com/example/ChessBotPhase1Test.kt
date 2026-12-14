@@ -201,16 +201,6 @@ class ChessBotPhase1Test {
         assertEquals(0, eff10.evalNoiseCp)
         assertEquals(0, max10.evalNoiseCp)
 
-        // Forward-compatible Stockfish 17 NativeEngineOptions
-        val effNative = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH, availableCores = 8)
-        val maxNative = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.MAXIMUM_STRENGTH, availableCores = 8)
-        assertFalse(effNative.limitStrength)
-        assertFalse(maxNative.limitStrength)
-        assertNull(effNative.uciElo)
-        assertNull(maxNative.uciElo)
-        assertTrue(maxNative.threads > effNative.threads)
-        assertTrue(maxNative.hashMb > effNative.hashMb)
-
         // Elo delta behavior
         val winDelta = AdaptiveMoveResponsePolicy.calculateEloDelta(1200, 1400, actualScore = 1.0, gamesPlayed = 5)
         val lossDelta = AdaptiveMoveResponsePolicy.calculateEloDelta(1200, 1200, actualScore = 0.0, gamesPlayed = 5)
@@ -219,17 +209,18 @@ class ChessBotPhase1Test {
     }
 
     @Test
-    fun engineRegistryProvidesKotlinAndFallsBackFromStockfishInPhase1() {
+    fun engineRegistryResolvesKotlinAndSafelyMigratesLegacyEngineIds() {
         val registry = BotEngineRegistry()
         assertTrue(registry.isEngineAvailable(BotEngineId.KOTLIN_CUSTOM))
-        assertFalse(registry.isEngineAvailable(BotEngineId.STOCKFISH_JNI))
+        assertEquals(listOf(BotEngineId.KOTLIN_CUSTOM), registry.availableEngineIds())
 
         val kotlinResolved = registry.resolveEngine(BotEngineId.KOTLIN_CUSTOM)
-        assertFalse(kotlinResolved.fellBackToKotlin)
+        assertFalse(kotlinResolved.fellBackToDefault)
         assertEquals(BotEngineId.KOTLIN_CUSTOM, kotlinResolved.engine.engineId)
 
-        val sfFallback = registry.resolveEngine(BotEngineId.STOCKFISH_JNI)
-        assertTrue(sfFallback.fellBackToKotlin)
-        assertEquals(BotEngineId.KOTLIN_CUSTOM, sfFallback.engine.engineId)
+        // Legacy Room values such as "STOCKFISH_JNI" safely fall back to Kotlin Gen 1
+        val legacyFallback = registry.resolveEngineByIdName("STOCKFISH_JNI")
+        assertTrue(legacyFallback.fellBackToDefault)
+        assertEquals(BotEngineId.KOTLIN_CUSTOM, legacyFallback.engine.engineId)
     }
 }

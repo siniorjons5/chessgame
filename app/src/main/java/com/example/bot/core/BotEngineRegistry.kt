@@ -2,65 +2,68 @@ package com.example.bot.core
 
 import android.content.Context
 import com.example.bot.kotlin.KotlinSearchEngine
-import com.example.bot.stockfish.StockfishJniEngine
 
 data class ResolvedEngine(
     val engine: ChessBotEngine,
-    val fellBackToKotlin: Boolean
+    val fellBackToDefault: Boolean
 )
 
 /**
- * Central dual-engine registry isolating ViewModel/UI from concrete engine implementations.
- * - [BotEngineId.KOTLIN_CUSTOM]: Pure Kotlin search engine (always available offline).
- * - [BotEngineId.STOCKFISH_JNI]: Official Stockfish 17 native JNI engine with automatic fallback
- *   to [kotlinEngine] whenever native library or NNUE files are unavailable or unhealthy.
+ * Central modular engine registry isolating ViewModel/UI from concrete Kotlin engine implementations.
+ * Supports registering multiple Pure Kotlin engine generations (e.g. Gen 1 vs future Kotlin NNUE Gen 2)
+ * with safe fallback to [defaultKotlinEngine] if a saved or requested ID is unavailable.
  */
 class BotEngineRegistry(
-    private val kotlinEngine: ChessBotEngine = KotlinSearchEngine(),
-    private val stockfishEngine: ChessBotEngine? = null
+    private val engines: Map<BotEngineId, ChessBotEngine> = mapOf(
+        BotEngineId.KOTLIN_CUSTOM to KotlinSearchEngine()
+    ),
+    private val defaultEngineId: BotEngineId = BotEngineId.KOTLIN_CUSTOM
 ) {
-    val fallbackKotlinEngine: ChessBotEngine
-        get() = kotlinEngine
+    val defaultKotlinEngine: ChessBotEngine
+        get() = engines[defaultEngineId]
+            ?: engines.values.firstOrNull()
+            ?: KotlinSearchEngine()
 
-    fun isEngineAvailable(engineId: BotEngineId): Boolean = when (engineId) {
-        BotEngineId.KOTLIN_CUSTOM -> kotlinEngine.isAvailable()
-        BotEngineId.STOCKFISH_JNI -> stockfishEngine?.isAvailable() == true
-    }
+    fun registeredEngines(): List<ChessBotEngine> = engines.values.toList()
 
-    fun stockfishDiagnosticReason(): String? {
-        val sf = stockfishEngine ?: return "موتور Stockfish در رجیستری ثبت نشده است"
-        return if (sf is StockfishJniEngine) sf.diagnosticReason() else null
-    }
+    fun availableEngineIds(): List<BotEngineId> =
+        engines.filterValues { it.isAvailable() }.keys.toList()
+
+    fun isEngineAvailable(engineId: BotEngineId): Boolean =
+        engines[engineId]?.isAvailable() == true
 
     fun resolveEngine(requested: BotEngineId): ResolvedEngine {
-        return when (requested) {
-            BotEngineId.KOTLIN_CUSTOM -> ResolvedEngine(kotlinEngine, fellBackToKotlin = false)
-            BotEngineId.STOCKFISH_JNI -> {
-                if (stockfishEngine != null && stockfishEngine.isAvailable()) {
-                    ResolvedEngine(stockfishEngine, fellBackToKotlin = false)
-                } else {
-                    ResolvedEngine(kotlinEngine, fellBackToKotlin = true)
-                }
-            }
+        val target = engines[requested]
+        return if (target != null && target.isAvailable()) {
+            ResolvedEngine(engine = target, fellBackToDefault = false)
+        } else {
+            ResolvedEngine(engine = defaultKotlinEngine, fellBackToDefault = true)
+        }
+    }
+
+    fun resolveEngineByIdName(engineIdName: String?): ResolvedEngine {
+        val parsed = BotEngineId.entries.firstOrNull { it.name == engineIdName }
+        return if (parsed != null) {
+            resolveEngine(parsed)
+        } else {
+            ResolvedEngine(engine = defaultKotlinEngine, fellBackToDefault = true)
         }
     }
 
     fun cancelAll() {
-        kotlinEngine.cancelCurrentSearch()
-        stockfishEngine?.cancelCurrentSearch()
+        engines.values.forEach { it.cancelCurrentSearch() }
     }
 
     fun releaseAll() {
-        kotlinEngine.release()
-        stockfishEngine?.release()
+        engines.values.forEach { it.release() }
     }
 
     companion object {
-        fun createForAndroid(context: Context): BotEngineRegistry {
-            val appCtx = context.applicationContext
+        fun createForAndroid(@Suppress("UNUSED_PARAMETER") context: Context): BotEngineRegistry {
             return BotEngineRegistry(
-                kotlinEngine = KotlinSearchEngine(),
-                stockfishEngine = StockfishJniEngine(context = appCtx)
+                engines = mapOf(
+                    BotEngineId.KOTLIN_CUSTOM to KotlinSearchEngine()
+                )
             )
         }
     }

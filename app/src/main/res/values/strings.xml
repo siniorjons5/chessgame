@@ -78,7 +78,7 @@
     <string name="start_bot_game">شروع بازی با ربات</string>
     <string name="threefold_repetition_draw">مساوی — تکرار سه‌باره وضعیت</string>
     <string name="bot_vs_bot_title">مسابقه ربات با ربات</string>
-    <string name="bot_vs_bot_subtitle">رقابت دو موتور شطرنج با تنظیم مستقل قدرت، زمان و UCI</string>
+    <string name="bot_vs_bot_subtitle">رقابت دو ربات شطرنج با تنظیم مستقل قدرت، زمان تفکر و پروفایل پردازشی</string>
     <string name="bot_vs_bot_setup_title">تنظیمات مسابقه دو ربات</string>
     <string name="start_bot_vs_bot">شروع مسابقه دو ربات</string>
     <string name="settings_title">تنظیمات و کاراکتر مهره‌ها</string>

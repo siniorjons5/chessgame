@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,10 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
@@ -48,15 +44,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,7 +78,6 @@ import com.example.ui.theme.JadeContainer
 import com.example.ui.theme.JadeEmerald
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnGoldDark
-import com.example.ui.theme.RubyCrimson
 import com.example.ui.theme.WalnutContainer
 import com.example.ui.theme.WalnutElevated
 import com.example.ui.theme.WalnutOutline
@@ -122,9 +111,6 @@ private val ArenaTimeControlOptions = listOf(
     300 to "۵ دقیقه",
     600 to "۱۰ دقیقه"
 )
-
-private val ArenaHashOptions = listOf(16, 32, 64, 128, 256)
-private val ArenaMultiPvOptions = listOf(1, 2, 3, 4)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -221,8 +207,8 @@ fun BotVsBotSetupScreen(
 
                 // Matchup Preview Banner (White vs Black)
                 MatchupPreviewBanner(
-                    whiteLabel = uiState.whiteBotConfig.displayLabel(uiState.isStockfishAvailable),
-                    blackLabel = uiState.blackBotConfig.displayLabel(uiState.isStockfishAvailable),
+                    whiteLabel = uiState.whiteBotConfig.displayLabel(),
+                    blackLabel = uiState.blackBotConfig.displayLabel(),
                     onSwap = onSwapConfigs
                 )
 
@@ -288,9 +274,6 @@ fun BotVsBotSetupScreen(
                     title = "ربات سفید (شروع‌کننده)",
                     accentColor = AntiqueGold,
                     config = uiState.whiteBotConfig,
-                    isStockfishAvailable = uiState.isStockfishAvailable,
-                    stockfishDiagnosticNote = uiState.stockfishDiagnosticNote,
-                    maxSafeThreads = uiState.maxSafeThreads,
                     tagPrefix = "white_bot",
                     onUpdate = onUpdateWhiteConfig
                 )
@@ -303,9 +286,6 @@ fun BotVsBotSetupScreen(
                     title = "ربات سیاه (پاسخ‌دهنده)",
                     accentColor = JadeEmerald,
                     config = uiState.blackBotConfig,
-                    isStockfishAvailable = uiState.isStockfishAvailable,
-                    stockfishDiagnosticNote = uiState.stockfishDiagnosticNote,
-                    maxSafeThreads = uiState.maxSafeThreads,
                     tagPrefix = "black_bot",
                     onUpdate = onUpdateBlackConfig
                 )
@@ -521,15 +501,9 @@ private fun ArenaBotConfigCard(
     title: String,
     accentColor: Color,
     config: ArenaBotConfig,
-    isStockfishAvailable: Boolean,
-    stockfishDiagnosticNote: String?,
-    maxSafeThreads: Int,
     tagPrefix: String,
     onUpdate: ((ArenaBotConfig) -> ArenaBotConfig) -> Unit
 ) {
-    var showAdvancedUci by remember(config.engineId) {
-        mutableStateOf(config.engineId == BotEngineId.STOCKFISH_JNI)
-    }
 
     Surface(
         color = WalnutSurface,
@@ -576,7 +550,7 @@ private fun ArenaBotConfigCard(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = config.displayLabel(isStockfishAvailable),
+                        text = config.displayLabel(),
                         style = MaterialTheme.typography.labelSmall,
                         color = accentColor,
                         fontWeight = FontWeight.SemiBold
@@ -586,42 +560,28 @@ private fun ArenaBotConfigCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Engine Selector
+            // Modular Pure Kotlin Engine Selector (extensible to Gen 2+)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val kotlinSelected = config.engineId == BotEngineId.KOTLIN_CUSTOM
-                val sfSelected = config.engineId == BotEngineId.STOCKFISH_JNI
-                ArenaEnginePill(
-                    title = "موتور Kotlin",
-                    subtitle = "آفلاین و سریع",
-                    selected = kotlinSelected,
-                    accentColor = accentColor,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${tagPrefix}_engine_kotlin"),
-                    onClick = { onUpdate { it.copy(engineId = BotEngineId.KOTLIN_CUSTOM) } }
-                )
-                ArenaEnginePill(
-                    title = "Stockfish 17",
-                    subtitle = if (isStockfishAvailable) "بومی + NNUE" else "برگشت به Kotlin",
-                    selected = sfSelected,
-                    accentColor = accentColor,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("${tagPrefix}_engine_stockfish"),
-                    onClick = { onUpdate { it.copy(engineId = BotEngineId.STOCKFISH_JNI) } }
-                )
-            }
-
-            if (config.engineId == BotEngineId.STOCKFISH_JNI && !isStockfishAvailable && !stockfishDiagnosticNote.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stockfishDiagnosticNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = RubyCrimson
-                )
+                BotEngineId.entries.forEach { engine ->
+                    val tag = if (engine == BotEngineId.KOTLIN_CUSTOM) {
+                        "${tagPrefix}_engine_kotlin"
+                    } else {
+                        "${tagPrefix}_engine_${engine.name.lowercase()}"
+                    }
+                    ArenaEnginePill(
+                        title = engine.shortLabelFa,
+                        subtitle = engine.subtitleFa,
+                        selected = config.engineId == engine,
+                        accentColor = accentColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(tag),
+                        onClick = { onUpdate { it.copy(engineId = engine) } }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -683,7 +643,7 @@ private fun ArenaBotConfigCard(
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
-                                onUpdate { it.withResourceProfile(profile, maxSafeThreads) }
+                                onUpdate { it.withResourceProfile(profile) }
                             }
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                             .testTag("${tagPrefix}_profile_${profile.name.lowercase()}"),
@@ -730,204 +690,6 @@ private fun ArenaBotConfigCard(
                         testTag = "${tagPrefix}_think_$ms",
                         onClick = { onUpdate { it.copy(thinkTimeMs = ms) } }
                     )
-                }
-            }
-
-            // Stockfish 17 Per-Bot UCI Settings (collapsible)
-            if (config.engineId == BotEngineId.STOCKFISH_JNI) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(WalnutElevated)
-                        .clickable { showAdvancedUci = !showAdvancedUci }
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .testTag("${tagPrefix}_uci_toggle"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "تنظیمات UCI (Threads، Hash، UCI_Elo)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = WarmIvory
-                        )
-                    }
-                    Icon(
-                        imageVector = if (showAdvancedUci) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        tint = WarmIvoryMuted
-                    )
-                }
-
-                AnimatedVisibility(visible = showAdvancedUci) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp)
-                    ) {
-                        // Threads
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "تعداد رشته‌ها (Threads)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = WarmIvoryMuted
-                            )
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text(
-                                    text = "${config.threads} / $maxSafeThreads",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accentColor
-                                )
-                            }
-                        }
-                        if (maxSafeThreads > 1) {
-                            Slider(
-                                value = config.threads.toFloat(),
-                                onValueChange = { v -> onUpdate { it.copy(threads = v.roundToInt()) } },
-                                valueRange = 1f..maxSafeThreads.toFloat(),
-                                steps = (maxSafeThreads - 2).coerceAtLeast(0),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = WalnutOutline
-                                ),
-                                modifier = Modifier.testTag("${tagPrefix}_threads_slider")
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Hash MB
-                        Text(
-                            text = "حافظه Hash MB",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = WarmIvoryMuted
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ArenaHashOptions.forEach { mb ->
-                                ArenaChoiceChip(
-                                    label = "${mb}MB",
-                                    selected = config.hashMb == mb,
-                                    accentColor = accentColor,
-                                    mono = true,
-                                    testTag = "${tagPrefix}_hash_$mb",
-                                    onClick = { onUpdate { it.copy(hashMb = mb) } }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // MultiPV
-                        Text(
-                            text = "خطوط تحلیل (MultiPV)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = WarmIvoryMuted
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ArenaMultiPvOptions.forEach { pv ->
-                                ArenaChoiceChip(
-                                    label = "$pv",
-                                    selected = config.multiPv == pv,
-                                    accentColor = accentColor,
-                                    mono = true,
-                                    testTag = "${tagPrefix}_multipv_$pv",
-                                    onClick = { onUpdate { it.copy(multiPv = pv) } }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Optional UCI_LimitStrength (OFF by default)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(WalnutElevated)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "محدودسازی UCI_Elo",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = WarmIvory
-                                )
-                                Text(
-                                    text = if (config.limitStrength) "محدود به ${config.uciElo} Elo" else "خاموش (قدرت کامل Stockfish)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (config.limitStrength) AntiqueGoldLight else JadeEmerald
-                                )
-                            }
-                            Switch(
-                                checked = config.limitStrength,
-                                onCheckedChange = { enabled -> onUpdate { it.copy(limitStrength = enabled) } },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = OnGoldDark,
-                                    checkedTrackColor = accentColor
-                                ),
-                                modifier = Modifier.testTag("${tagPrefix}_limit_strength_switch")
-                            )
-                        }
-
-                        if (config.limitStrength) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "مقدار UCI_Elo",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = WarmIvoryMuted
-                                )
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    Text(
-                                        text = "${config.uciElo} Elo",
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accentColor
-                                    )
-                                }
-                            }
-                            Slider(
-                                value = config.uciElo.toFloat(),
-                                onValueChange = { v ->
-                                    onUpdate { it.copy(uciElo = ((v / 50f).roundToInt() * 50).coerceIn(1320, 3190)) }
-                                },
-                                valueRange = 1320f..3190f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = WalnutOutline
-                                ),
-                                modifier = Modifier.testTag("${tagPrefix}_uci_elo_slider")
-                            )
-                        }
-                    }
                 }
             }
         }

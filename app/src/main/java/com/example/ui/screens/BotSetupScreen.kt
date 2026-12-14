@@ -46,10 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,9 +63,6 @@ import com.example.bot.adaptive.BotDifficultyMode
 import com.example.bot.core.BotEngineId
 import com.example.bot.core.EngineResourceProfile
 import com.example.data.local.BotGameRecordEntity
-import com.example.ui.components.StockfishGplLicenseDialog
-import com.example.ui.components.StockfishGplNoticeButton
-import com.example.ui.components.StockfishUciSettingsCard
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
 import com.example.ui.theme.EspressoBg
@@ -106,23 +99,12 @@ fun BotSetupScreen(
     onSelectDifficultyMode: (BotDifficultyMode) -> Unit,
     onSelectFixedTier: (Int) -> Unit,
     onSelectResourceProfile: (EngineResourceProfile) -> Unit,
-    onUpdateUciThreads: (Int) -> Unit,
-    onUpdateUciHashMb: (Int) -> Unit,
-    onUpdateUciMultiPv: (Int) -> Unit,
-    onUpdateUciThinkTimeMs: (Long) -> Unit,
-    onToggleUciLimitStrength: (Boolean) -> Unit,
-    onUpdateUciTargetElo: (Int) -> Unit,
-    onLoadGplLicenseText: () -> String,
     onSelectColor: (ColorPreference) -> Unit,
     onSelectTime: (Int) -> Unit,
     onStartBotGame: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
-    var showGplDialog by remember { mutableStateOf(false) }
-    val gplText = remember(showGplDialog) {
-        if (showGplDialog) onLoadGplLicenseText() else ""
-    }
 
     Box(
         modifier = Modifier
@@ -205,7 +187,7 @@ fun BotSetupScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Engine Selector Card (Phase 1 Kotlin Active + Phase 2 Stockfish 17 Slot)
+                // Pure Kotlin Modular Engine Selector Card
                 Surface(
                     color = WalnutSurface,
                     shape = RoundedCornerShape(20.dp),
@@ -223,7 +205,7 @@ fun BotSetupScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "موتور شطرنج",
+                                text = "موتور شطرنج اختصاصی",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = WarmIvory
                             )
@@ -233,35 +215,23 @@ fun BotSetupScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            EngineChoiceCard(
-                                title = "موتور Kotlin",
-                                subtitle = "آفلاین و سریع (فعال)",
-                                selected = uiState.selectedEngineId == BotEngineId.KOTLIN_CUSTOM,
-                                available = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("engine_kotlin_option"),
-                                onClick = { onSelectEngine(BotEngineId.KOTLIN_CUSTOM) }
-                            )
-                            EngineChoiceCard(
-                                title = "Stockfish 17",
-                                subtitle = if (uiState.isStockfishAvailable) "بومی + NNUE رسمی (فعال)" else "غیرفعال — برگشت به Kotlin",
-                                selected = uiState.selectedEngineId == BotEngineId.STOCKFISH_JNI,
-                                available = uiState.isStockfishAvailable,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("engine_stockfish_option"),
-                                onClick = { onSelectEngine(BotEngineId.STOCKFISH_JNI) }
-                            )
-                        }
-                        if (!uiState.isStockfishAvailable && !uiState.stockfishDiagnosticNote.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = uiState.stockfishDiagnosticNote,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = RubyCrimson,
-                                modifier = Modifier.testTag("stockfish_diagnostic_note")
-                            )
+                            BotEngineId.entries.forEach { engine ->
+                                val tag = if (engine == BotEngineId.KOTLIN_CUSTOM) {
+                                    "engine_kotlin_option"
+                                } else {
+                                    "engine_${engine.name.lowercase()}_option"
+                                }
+                                EngineChoiceCard(
+                                    title = engine.displayNameFa,
+                                    subtitle = engine.subtitleFa,
+                                    selected = uiState.selectedEngineId == engine,
+                                    available = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag(tag),
+                                    onClick = { onSelectEngine(engine) }
+                                )
+                            }
                         }
                     }
                 }
@@ -449,19 +419,6 @@ fun BotSetupScreen(
                     }
                 }
 
-                if (uiState.selectedEngineId == BotEngineId.STOCKFISH_JNI) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    StockfishUciSettingsCard(
-                        uiState = uiState,
-                        onUpdateThreads = onUpdateUciThreads,
-                        onUpdateHashMb = onUpdateUciHashMb,
-                        onUpdateMultiPv = onUpdateUciMultiPv,
-                        onUpdateThinkTimeMs = onUpdateUciThinkTimeMs,
-                        onToggleLimitStrength = onToggleUciLimitStrength,
-                        onUpdateTargetElo = onUpdateUciTargetElo
-                    )
-                }
-
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Color & Time Control Card
@@ -616,18 +573,8 @@ fun BotSetupScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                StockfishGplNoticeButton(onClick = { showGplDialog = true })
-
                 Spacer(modifier = Modifier.height(18.dp))
             }
-        }
-
-        if (showGplDialog) {
-            StockfishGplLicenseDialog(
-                licenseText = gplText,
-                onDismiss = { showGplDialog = false }
-            )
         }
     }
 }

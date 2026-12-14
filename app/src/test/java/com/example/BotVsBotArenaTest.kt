@@ -12,48 +12,31 @@ import com.example.chess.ChessEngine
 import com.example.chess.PieceColor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BotVsBotArenaTest {
 
     @Test
-    fun arenaBotConfig_respectsCustomThinkTimeAndUciOptions() {
-        val unlimited = ArenaBotConfig(
-            engineId = BotEngineId.STOCKFISH_JNI,
+    fun arenaBotConfig_respectsCustomThinkTimeAndClamping() {
+        val config = ArenaBotConfig(
+            engineId = BotEngineId.KOTLIN_CUSTOM,
             strengthTier = 9,
             resourceProfile = EngineResourceProfile.MAXIMUM_STRENGTH,
-            thinkTimeMs = 2500L,
-            threads = 4,
-            hashMb = 128,
-            multiPv = 2,
-            limitStrength = false,
-            uciElo = 1900
+            thinkTimeMs = 2500L
         )
-        assertEquals(2500L, unlimited.toResponseProfile().maxThinkTimeMs)
-        val nativeOpt = unlimited.toNativeOptions()
-        assertFalse(nativeOpt.limitStrength)
-        assertNull(nativeOpt.uciElo)
-        assertEquals(4, nativeOpt.threads)
-        assertEquals(128, nativeOpt.hashMb)
-        assertEquals(2, nativeOpt.multiPv)
-        assertEquals("Stockfish 17 · سطح 9", unlimited.displayLabel(stockfishAvailable = true))
-        assertEquals("Kotlin · سطح 9", unlimited.displayLabel(stockfishAvailable = false))
+        assertEquals(2500L, config.toResponseProfile().maxThinkTimeMs)
+        assertEquals("Kotlin · سطح 9", config.displayLabel())
 
-        val limited = unlimited.copy(limitStrength = true, uciElo = 2150)
-        assertTrue(limited.toNativeOptions().limitStrength)
-        assertEquals(2150, limited.toNativeOptions().uciElo)
-        assertEquals("Stockfish 17 · 2150", limited.displayLabel(stockfishAvailable = true))
+        val clamped = config.copy(strengthTier = 99, thinkTimeMs = -50L).clamped()
+        assertEquals(10, clamped.strengthTier)
+        assertEquals(0L, clamped.thinkTimeMs)
     }
 
     @Test
     fun arenaTelemetry_normalizesWhitePerspectiveEvalCorrectly() {
-        // White ahead by +150 cp on White's turn -> +150
         assertEquals(150, BotArenaPolicy.normalizeWhiteEvalCp(PieceColor.WHITE, 150))
-        // Black ahead by +220 cp on Black's turn -> -220 from White's perspective
         assertEquals(-220, BotArenaPolicy.normalizeWhiteEvalCp(PieceColor.BLACK, 220))
 
         val whiteAdvantage = BotVsBotTelemetry(
@@ -75,23 +58,20 @@ class BotVsBotArenaTest {
     }
 
     @Test
-    fun arenaPresets_configureDistinctSides() {
-        val (whiteKvSf, blackKvSf) = BotArenaPolicy.applyPreset(
-            preset = ArenaMatchPreset.KOTLIN_VS_STOCKFISH,
-            stockfishAvailable = true,
-            maxSafeThreads = 4
-        )
-        assertEquals(BotEngineId.KOTLIN_CUSTOM, whiteKvSf.engineId)
-        assertEquals(BotEngineId.STOCKFISH_JNI, blackKvSf.engineId)
-        assertFalse(blackKvSf.limitStrength)
+    fun arenaPresets_configureDistinctSidesForKotlinArena() {
+        val (whiteEffMax, blackEffMax) = BotArenaPolicy.applyPreset(ArenaMatchPreset.EFFICIENT_VS_MAX)
+        assertEquals(BotEngineId.KOTLIN_CUSTOM, whiteEffMax.engineId)
+        assertEquals(BotEngineId.KOTLIN_CUSTOM, blackEffMax.engineId)
+        assertEquals(EngineResourceProfile.EFFICIENT_STRENGTH, whiteEffMax.resourceProfile)
+        assertEquals(EngineResourceProfile.MAXIMUM_STRENGTH, blackEffMax.resourceProfile)
 
-        val (whiteBeg, blackMaster) = BotArenaPolicy.applyPreset(
-            preset = ArenaMatchPreset.BEGINNER_VS_MASTER,
-            stockfishAvailable = false,
-            maxSafeThreads = 4
-        )
+        val (whiteBeg, blackMaster) = BotArenaPolicy.applyPreset(ArenaMatchPreset.BEGINNER_VS_MASTER)
         assertTrue(whiteBeg.strengthTier < blackMaster.strengthTier)
         assertEquals(BotEngineId.KOTLIN_CUSTOM, blackMaster.engineId)
+
+        val (whiteMax, blackMax) = BotArenaPolicy.applyPreset(ArenaMatchPreset.MAX_POWER)
+        assertEquals(10, whiteMax.strengthTier)
+        assertEquals(10, blackMax.strengthTier)
     }
 
     @Test
@@ -114,8 +94,7 @@ class BotVsBotArenaTest {
             val result = engine.findBestMove(
                 BotMoveRequest(
                     boardState = state,
-                    profile = cfg.toResponseProfile(),
-                    nativeOptions = cfg.toNativeOptions()
+                    profile = cfg.toResponseProfile()
                 )
             )
             assertNotNull("Expected move on ply $ply", result)

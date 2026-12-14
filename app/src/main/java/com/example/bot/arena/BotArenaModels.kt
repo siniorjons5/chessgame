@@ -4,7 +4,6 @@ import com.example.bot.adaptive.AdaptiveMoveResponsePolicy
 import com.example.bot.core.BotEngineId
 import com.example.bot.core.BotResponseProfile
 import com.example.bot.core.EngineResourceProfile
-import com.example.bot.core.NativeEngineOptions
 import com.example.chess.PieceColor
 import java.util.Locale
 import kotlin.math.abs
@@ -17,35 +16,17 @@ data class ArenaBotConfig(
     val engineId: BotEngineId = BotEngineId.KOTLIN_CUSTOM,
     val strengthTier: Int = 6,
     val resourceProfile: EngineResourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
-    val thinkTimeMs: Long = 0L, // 0L = automatic by tier & resource profile
-    val threads: Int = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH).threads,
-    val hashMb: Int = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH).hashMb,
-    val multiPv: Int = 1,
-    val limitStrength: Boolean = false,
-    val uciElo: Int = 1800
+    val thinkTimeMs: Long = 0L // 0L = automatic by tier & resource profile
 ) {
-    fun clamped(maxSafeThreads: Int): ArenaBotConfig {
-        val safeThreads = maxSafeThreads.coerceAtLeast(1)
+    fun clamped(): ArenaBotConfig {
         return copy(
             strengthTier = strengthTier.coerceIn(1, 10),
-            thinkTimeMs = thinkTimeMs.coerceIn(0L, 10_000L),
-            threads = threads.coerceIn(1, safeThreads),
-            hashMb = hashMb.coerceIn(16, 256),
-            multiPv = multiPv.coerceIn(1, 4),
-            uciElo = uciElo.coerceIn(1320, 3190)
+            thinkTimeMs = thinkTimeMs.coerceIn(0L, 10_000L)
         )
     }
 
-    fun withResourceProfile(
-        profile: EngineResourceProfile,
-        maxSafeThreads: Int
-    ): ArenaBotConfig {
-        val recommended = AdaptiveMoveResponsePolicy.nativeOptionsFor(profile)
-        return copy(
-            resourceProfile = profile,
-            threads = recommended.threads.coerceIn(1, maxSafeThreads.coerceAtLeast(1)),
-            hashMb = recommended.hashMb
-        )
+    fun withResourceProfile(profile: EngineResourceProfile): ArenaBotConfig {
+        return copy(resourceProfile = profile)
     }
 
     fun toResponseProfile(): BotResponseProfile {
@@ -60,34 +41,15 @@ data class ArenaBotConfig(
         }
     }
 
-    fun toNativeOptions(): NativeEngineOptions {
-        return NativeEngineOptions(
-            resourceProfile = resourceProfile,
-            limitStrength = limitStrength,
-            uciElo = if (limitStrength) uciElo.coerceIn(1320, 3190) else null,
-            threads = threads.coerceAtLeast(1),
-            hashMb = hashMb.coerceIn(16, 256),
-            multiPv = multiPv.coerceIn(1, 4)
-        )
-    }
-
-    fun displayLabel(stockfishAvailable: Boolean): String {
-        val usingStockfish = engineId == BotEngineId.STOCKFISH_JNI && stockfishAvailable
-        return if (usingStockfish) {
-            if (limitStrength) {
-                "Stockfish 17 · $uciElo"
-            } else {
-                "Stockfish 17 · سطح $strengthTier"
-            }
-        } else {
-            "Kotlin · سطح $strengthTier"
-        }
+    fun displayLabel(): String {
+        val enginePrefix = if (engineId.generation <= 1) "Kotlin" else engineId.shortLabelFa
+        return "$enginePrefix · سطح $strengthTier"
     }
 }
 
 enum class ArenaMatchPreset(val titleFa: String) {
     BALANCED("هم‌سطح"),
-    KOTLIN_VS_STOCKFISH("Kotlin مقابل SF17"),
+    EFFICIENT_VS_MAX("بهینه مقابل حداکثر"),
     BEGINNER_VS_MASTER("مبتدی مقابل استاد"),
     MAX_POWER("حداکثر قدرت")
 }
@@ -137,82 +99,48 @@ object BotArenaPolicy {
         return if (moverColor == PieceColor.WHITE) moverEvalCp else -moverEvalCp
     }
 
-    fun defaultWhiteConfig(
-        stockfishAvailable: Boolean,
-        maxSafeThreads: Int
-    ): ArenaBotConfig {
-        val recommended = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH)
+    fun defaultWhiteConfig(): ArenaBotConfig {
         return ArenaBotConfig(
             engineId = BotEngineId.KOTLIN_CUSTOM,
             strengthTier = 6,
             resourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
-            thinkTimeMs = 0L,
-            threads = recommended.threads.coerceIn(1, maxSafeThreads.coerceAtLeast(1)),
-            hashMb = recommended.hashMb,
-            multiPv = 1,
-            limitStrength = false,
-            uciElo = 1800
+            thinkTimeMs = 0L
         )
     }
 
-    fun defaultBlackConfig(
-        stockfishAvailable: Boolean,
-        maxSafeThreads: Int
-    ): ArenaBotConfig {
-        val recommended = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH)
+    fun defaultBlackConfig(): ArenaBotConfig {
         return ArenaBotConfig(
-            engineId = if (stockfishAvailable) BotEngineId.STOCKFISH_JNI else BotEngineId.KOTLIN_CUSTOM,
+            engineId = BotEngineId.KOTLIN_CUSTOM,
             strengthTier = 8,
             resourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
-            thinkTimeMs = 0L,
-            threads = recommended.threads.coerceIn(1, maxSafeThreads.coerceAtLeast(1)),
-            hashMb = recommended.hashMb,
-            multiPv = 1,
-            limitStrength = false,
-            uciElo = 1800
+            thinkTimeMs = 0L
         )
     }
 
-    fun applyPreset(
-        preset: ArenaMatchPreset,
-        stockfishAvailable: Boolean,
-        maxSafeThreads: Int
-    ): Pair<ArenaBotConfig, ArenaBotConfig> {
-        val eff = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.EFFICIENT_STRENGTH)
-        val max = AdaptiveMoveResponsePolicy.nativeOptionsFor(EngineResourceProfile.MAXIMUM_STRENGTH)
-        val safeThreads = maxSafeThreads.coerceAtLeast(1)
-
+    fun applyPreset(preset: ArenaMatchPreset): Pair<ArenaBotConfig, ArenaBotConfig> {
         return when (preset) {
             ArenaMatchPreset.BALANCED -> {
                 val cfg = ArenaBotConfig(
                     engineId = BotEngineId.KOTLIN_CUSTOM,
                     strengthTier = 6,
                     resourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
-                    thinkTimeMs = 500L,
-                    threads = eff.threads.coerceIn(1, safeThreads),
-                    hashMb = eff.hashMb
+                    thinkTimeMs = 500L
                 )
                 cfg to cfg
             }
 
-            ArenaMatchPreset.KOTLIN_VS_STOCKFISH -> {
+            ArenaMatchPreset.EFFICIENT_VS_MAX -> {
                 val white = ArenaBotConfig(
+                    engineId = BotEngineId.KOTLIN_CUSTOM,
+                    strengthTier = 7,
+                    resourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
+                    thinkTimeMs = 800L
+                )
+                val black = ArenaBotConfig(
                     engineId = BotEngineId.KOTLIN_CUSTOM,
                     strengthTier = 9,
                     resourceProfile = EngineResourceProfile.MAXIMUM_STRENGTH,
-                    thinkTimeMs = 1000L,
-                    threads = max.threads.coerceIn(1, safeThreads),
-                    hashMb = max.hashMb
-                )
-                val black = ArenaBotConfig(
-                    engineId = if (stockfishAvailable) BotEngineId.STOCKFISH_JNI else BotEngineId.KOTLIN_CUSTOM,
-                    strengthTier = 8,
-                    resourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
-                    thinkTimeMs = 1000L,
-                    threads = eff.threads.coerceIn(1, safeThreads),
-                    hashMb = eff.hashMb,
-                    limitStrength = false,
-                    uciElo = 2000
+                    thinkTimeMs = 1200L
                 )
                 white to black
             }
@@ -222,33 +150,23 @@ object BotArenaPolicy {
                     engineId = BotEngineId.KOTLIN_CUSTOM,
                     strengthTier = 2,
                     resourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
-                    thinkTimeMs = 300L,
-                    threads = eff.threads.coerceIn(1, safeThreads),
-                    hashMb = 32
+                    thinkTimeMs = 300L
                 )
                 val black = ArenaBotConfig(
-                    engineId = if (stockfishAvailable) BotEngineId.STOCKFISH_JNI else BotEngineId.KOTLIN_CUSTOM,
+                    engineId = BotEngineId.KOTLIN_CUSTOM,
                     strengthTier = 10,
                     resourceProfile = EngineResourceProfile.MAXIMUM_STRENGTH,
-                    thinkTimeMs = 1000L,
-                    threads = max.threads.coerceIn(1, safeThreads),
-                    hashMb = max.hashMb,
-                    limitStrength = false
+                    thinkTimeMs = 1500L
                 )
                 white to black
             }
 
             ArenaMatchPreset.MAX_POWER -> {
-                val engine = if (stockfishAvailable) BotEngineId.STOCKFISH_JNI else BotEngineId.KOTLIN_CUSTOM
                 val cfg = ArenaBotConfig(
-                    engineId = engine,
+                    engineId = BotEngineId.KOTLIN_CUSTOM,
                     strengthTier = 10,
                     resourceProfile = EngineResourceProfile.MAXIMUM_STRENGTH,
-                    thinkTimeMs = 2000L,
-                    threads = max.threads.coerceIn(1, safeThreads),
-                    hashMb = max.hashMb,
-                    multiPv = 1,
-                    limitStrength = false
+                    thinkTimeMs = 2000L
                 )
                 cfg to cfg
             }

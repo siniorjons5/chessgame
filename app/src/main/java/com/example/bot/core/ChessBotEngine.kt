@@ -3,9 +3,20 @@ package com.example.bot.core
 import com.example.chess.BoardState
 import com.example.chess.ChessMove
 
-enum class BotEngineId(val displayNameFa: String) {
-    KOTLIN_CUSTOM("موتور اختصاصی Kotlin"),
-    STOCKFISH_JNI("Stockfish 17 بومی")
+enum class BotEngineId(
+    val displayNameFa: String,
+    val shortLabelFa: String,
+    val subtitleFa: String,
+    val generation: Int
+) {
+    KOTLIN_CUSTOM(
+        displayNameFa = "موتور اختصاصی Kotlin (نسل ۱)",
+        shortLabelFa = "Kotlin Gen 1",
+        subtitleFa = "آفلاین، سریع و آماده ارتقا به نسل‌های بعدی",
+        generation = 1
+    )
+    // Future Kotlin engine generations (e.g., KOTLIN_NNUE_GEN2) can be added here
+    // and registered in BotEngineRegistry without changing UI or Arena contracts.
 }
 
 enum class EngineResourceProfile(val displayNameFa: String, val descriptionFa: String) {
@@ -18,20 +29,6 @@ enum class EngineResourceProfile(val displayNameFa: String, val descriptionFa: S
         descriptionFa = "حداکثر قدرت قابل‌استفاده با مدیریت هوشمند منابع"
     )
 }
-
-/**
- * Forward-compatible UCI/native configuration block reserved for Phase 2 (Official Stockfish 17 JNI).
- * Phase 1 Kotlin engine reads resourceProfile/maxThinkTimeMs cleanly while Stockfish 17 will use
- * threads/hashMb/multiPv/limitStrength/uciElo directly with zero interface rewrite.
- */
-data class NativeEngineOptions(
-    val resourceProfile: EngineResourceProfile = EngineResourceProfile.EFFICIENT_STRENGTH,
-    val limitStrength: Boolean = false,
-    val uciElo: Int? = null,
-    val threads: Int = 2,
-    val hashMb: Int = 64,
-    val multiPv: Int = 1
-)
 
 /**
  * Execution parameters for a single bot reply.
@@ -51,8 +48,7 @@ data class BotResponseProfile(
 
 data class BotMoveRequest(
     val boardState: BoardState,
-    val profile: BotResponseProfile,
-    val nativeOptions: NativeEngineOptions = NativeEngineOptions(resourceProfile = profile.resourceProfile)
+    val profile: BotResponseProfile
 )
 
 data class ScoredCandidateMove(
@@ -81,10 +77,8 @@ data class PositionEvaluationResult(
 )
 
 /**
- * Shared engine interface designed for Dual-Engine Pluggable Architecture:
- * - Phase 1: KotlinSearchEngine (Pure Kotlin, zero native dependencies)
- * - Phase 2: StockfishJniEngine (Official Stockfish 17 JNI shared library `libstockfish_jni.so`
- *   with real UCI protocol, NNUE assets, Maximum/Efficient Strength profiles, and automatic fallback).
+ * Shared modular engine interface supporting Pure Kotlin engines and future Kotlin generations
+ * (e.g., Kotlin Gen 1 vs Kotlin Gen 2 NNUE) with zero native/C++ dependencies.
  */
 interface ChessBotEngine {
     val engineId: BotEngineId

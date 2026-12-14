@@ -2,7 +2,6 @@ package com.example.bot.adaptive
 
 import com.example.bot.core.BotResponseProfile
 import com.example.bot.core.EngineResourceProfile
-import com.example.bot.core.NativeEngineOptions
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -19,7 +18,7 @@ enum class BotDifficultyMode(val displayNameFa: String, val subtitleFa: String) 
 
 /**
  * Translates a strength tier (1..10) + EngineResourceProfile (Efficient vs Maximum Strength)
- * into concrete execution parameters for both Phase 1 Kotlin engine and Phase 2 Stockfish 17.
+ * into concrete execution parameters for the Pure Kotlin chess engine.
  */
 object AdaptiveMoveResponsePolicy {
 
@@ -69,37 +68,6 @@ object AdaptiveMoveResponsePolicy {
             )
         } else {
             base.copy(resourceProfile = resourceProfile)
-        }
-    }
-
-    /**
-     * Builds forward-compatible NativeEngineOptions for Phase 2 Stockfish 17:
-     * - Efficient Strength: balanced threads & hash for low battery/heat
-     * - Maximum Strength: high usable threads (leaving 1 core for Android UI) & larger hash,
-     *   with UCI_LimitStrength disabled by default unless user explicitly selects a limited tier.
-     */
-    fun nativeOptionsFor(
-        resourceProfile: EngineResourceProfile,
-        availableCores: Int = Runtime.getRuntime().availableProcessors()
-    ): NativeEngineOptions {
-        val safeCores = availableCores.coerceAtLeast(1)
-        return when (resourceProfile) {
-            EngineResourceProfile.EFFICIENT_STRENGTH -> NativeEngineOptions(
-                resourceProfile = resourceProfile,
-                limitStrength = false,
-                uciElo = null,
-                threads = (safeCores / 2).coerceIn(1, 2),
-                hashMb = 32,
-                multiPv = 1
-            )
-            EngineResourceProfile.MAXIMUM_STRENGTH -> NativeEngineOptions(
-                resourceProfile = resourceProfile,
-                limitStrength = false,
-                uciElo = null,
-                threads = (safeCores - 1).coerceIn(1, 6),
-                hashMb = 128,
-                multiPv = 1
-            )
         }
     }
 

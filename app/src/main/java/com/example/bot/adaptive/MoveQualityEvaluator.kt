@@ -91,8 +91,7 @@ object MoveQualityEvaluator {
             )
         }
 
-        // Always evaluate the post-move position directly to get an exact PV score (never a fail-low bound),
-        // which also stays 100% compatible with Phase 2 Stockfish 17 (MultiPV = 1).
+        // Always evaluate the post-move position directly to get an exact PV score (never a fail-low bound).
         val playedScore = if (stateAfterMove.status.isGameOver) {
             0 // Stalemate / draw by repetition / insufficient material / 50-move
         } else {

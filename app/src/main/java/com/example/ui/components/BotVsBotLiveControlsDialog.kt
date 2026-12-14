@@ -28,8 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -171,29 +169,27 @@ fun BotVsBotLiveControlsDialog(
                     )
                 }
 
-                // Engine Choice
+                // Engine Choice (Modular Pure Kotlin Engines)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    LiveSmallChip(
-                        label = "موتور Kotlin",
-                        selected = activeConfig.engineId == BotEngineId.KOTLIN_CUSTOM,
-                        accent = accent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("live_engine_kotlin"),
-                        onClick = { updateActive { it.copy(engineId = BotEngineId.KOTLIN_CUSTOM) } }
-                    )
-                    LiveSmallChip(
-                        label = if (uiState.isStockfishAvailable) "Stockfish 17" else "Stockfish (غیرفعال)",
-                        selected = activeConfig.engineId == BotEngineId.STOCKFISH_JNI,
-                        accent = accent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("live_engine_stockfish"),
-                        onClick = { updateActive { it.copy(engineId = BotEngineId.STOCKFISH_JNI) } }
-                    )
+                    BotEngineId.entries.forEach { engine ->
+                        val tag = if (engine == BotEngineId.KOTLIN_CUSTOM) {
+                            "live_engine_kotlin"
+                        } else {
+                            "live_engine_${engine.name.lowercase()}"
+                        }
+                        LiveSmallChip(
+                            label = engine.shortLabelFa,
+                            selected = activeConfig.engineId == engine,
+                            accent = accent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(tag),
+                            onClick = { updateActive { it.copy(engineId = engine) } }
+                        )
+                    }
                 }
 
                 // Strength Tier Slider
@@ -242,7 +238,7 @@ fun BotVsBotLiveControlsDialog(
                             selected = activeConfig.resourceProfile == profile,
                             accent = accent,
                             modifier = Modifier.weight(1f),
-                            onClick = { updateActive { it.withResourceProfile(profile, uiState.maxSafeThreads) } }
+                            onClick = { updateActive { it.withResourceProfile(profile) } }
                         )
                     }
                 }
@@ -263,54 +259,6 @@ fun BotVsBotLiveControlsDialog(
                             selected = activeConfig.thinkTimeMs == ms,
                             accent = accent,
                             onClick = { updateActive { it.copy(thinkTimeMs = ms) } }
-                        )
-                    }
-                }
-
-                // Stockfish UCI LimitStrength / Elo quick toggle
-                if (activeConfig.engineId == BotEngineId.STOCKFISH_JNI) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(WalnutElevated)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "محدودسازی UCI_Elo",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = WarmIvory
-                            )
-                            Text(
-                                text = if (activeConfig.limitStrength) "${activeConfig.uciElo} Elo" else "خاموش (قدرت کامل)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (activeConfig.limitStrength) AntiqueGoldLight else JadeEmerald
-                            )
-                        }
-                        Switch(
-                            checked = activeConfig.limitStrength,
-                            onCheckedChange = { enabled -> updateActive { it.copy(limitStrength = enabled) } },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = OnGoldDark,
-                                checkedTrackColor = accent
-                            )
-                        )
-                    }
-                    if (activeConfig.limitStrength) {
-                        Slider(
-                            value = activeConfig.uciElo.toFloat(),
-                            onValueChange = { v ->
-                                updateActive { it.copy(uciElo = ((v / 50f).roundToInt() * 50).coerceIn(1320, 3190)) }
-                            },
-                            valueRange = 1320f..3190f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = accent,
-                                activeTrackColor = accent,
-                                inactiveTrackColor = WalnutOutline
-                            )
                         )
                     }
                 }
