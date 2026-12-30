@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import com.example.chess.Square
 import com.example.ui.components.Board25DCalibration
 import com.example.ui.components.Board25DConfig
+import com.example.ui.components.Board25DThemes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -118,5 +119,38 @@ class Board25DCalibrationTest {
         assertTrue(abs(landscape.height - 1080f) < 1e-2f)
         assertTrue(abs(landscape.left - (1920f - expectedLandscapeW) / 2f) < 1e-2f)
         assertEquals(0f, landscape.top, 1e-2f)
+    }
+
+    @Test
+    fun allRegistered25DBoardsHaveValidHomographiesAndBounds() {
+        assertEquals(6, Board25DThemes.all.size)
+        for (geom in Board25DThemes.all) {
+            assertEquals(geom.id, Board25DThemes.geometryFor(geom.id).id)
+            assertTrue("Positive dimensions for ${geom.id}", geom.imageWidth > 0f && geom.imageHeight > 0f)
+            val c = geom.calibration
+            val fitted = Board25DCalibration.computeFitRect(1080f, 1600f, geom.imageWidth, geom.imageHeight)
+            assertTrue("Valid fit rect for ${geom.id}", fitted.width > 0f && fitted.height > 0f)
+
+            val backScale = c.pieceScaleForVisualRow(0)
+            val frontScale = c.pieceScaleForVisualRow(7)
+            assertTrue("Back scale < front scale for ${geom.id}", backScale < frontScale)
+            assertTrue("Back scale in range for ${geom.id}: $backScale", backScale in 0.72f..0.88f)
+
+            for (row in 0..7) {
+                for (col in 0..7) {
+                    val imgPt = c.squareCenterNorm(row, col)
+                    assertTrue(
+                        "Square ($row,$col) inside normalized image for ${geom.id}: $imgPt",
+                        imgPt.x in 0.05f..0.95f && imgPt.y in 0.05f..0.95f
+                    )
+                    val screenPt = c.squareCenterScreen(row, col, fitted)
+                    assertEquals(
+                        "Hit test mismatch for ${geom.id} ($row,$col)",
+                        Square(row, col),
+                        c.hitTestSquare(screenPt, fitted, flipped = false)
+                    )
+                }
+            }
+        }
     }
 }

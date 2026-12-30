@@ -75,6 +75,9 @@ fun ChessBoardView(
     transparentOccludingPieces: Boolean = true
 ) {
     if (palette.isPerspective25D) {
+        val boardAspect = remember(palette.id) {
+            Board25DThemes.geometryFor(palette.id).aspectRatio
+        }
         PerspectiveChessBoardView(
             boardState = boardState,
             palette = palette,
@@ -85,9 +88,7 @@ fun ChessBoardView(
             interactive = interactive,
             onSquareClick = onSquareClick,
             transparentOccludingPieces = transparentOccludingPieces,
-            modifier = modifier.aspectRatio(
-                Board25DConfig.BOARD_IMAGE_WIDTH / Board25DConfig.BOARD_IMAGE_HEIGHT
-            )
+            modifier = modifier.aspectRatio(boardAspect)
         )
         return
     }

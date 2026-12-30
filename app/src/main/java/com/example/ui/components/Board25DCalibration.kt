@@ -9,7 +9,7 @@ import kotlin.math.min
 
 /**
  * Single centralized calibration & tuning block for the 2.5D illustrated chess board
- * (`res/drawable-nodpi/chess_board_25d.jpg`, 1024x1024).
+ * (`res/drawable-nodpi/chess_board_25d.jpg`, 856x712).
  *
  * All corner coordinates are normalized (0.0..1.0) relative to the rendered board image bounds
  * (NOT the outer screen container). Adjust the values in this object to fine-tune alignment
@@ -75,6 +75,107 @@ object Board25DConfig {
             frontRowPieceScale = frontRowPieceScale,
             pieceBaseYOffsetFraction = pieceBaseYOffsetFraction
         )
+}
+
+/** Pure-Kotlin image size + calibrated homography pair for a single 2.5D board theme. */
+data class Board25DGeometry(
+    val id: String,
+    val imageWidth: Float,
+    val imageHeight: Float,
+    val calibration: Board25DCalibration
+) {
+    val aspectRatio: Float get() = imageWidth / imageHeight
+}
+
+/**
+ * Calibrated geometry specs for all selectable 2.5D illustrated chess boards.
+ * Kept pure Kotlin (no `R.drawable` imports) so JVM unit tests validate every board directly.
+ */
+object Board25DThemes {
+    const val ID_CLASSIC = "board_25d"
+    const val ID_WALNUT_PLUS = "board_25d_walnut_plus"
+    const val ID_EMERALD_GOLD = "board_25d_emerald_gold"
+    const val ID_STONE = "board_25d_stone"
+    const val ID_CRIMSON = "board_25d_crimson"
+    const val ID_SAPPHIRE = "board_25d_sapphire"
+
+    val all: List<Board25DGeometry> = listOf(
+        Board25DGeometry(
+            id = ID_CLASSIC,
+            imageWidth = Board25DConfig.BOARD_IMAGE_WIDTH,
+            imageHeight = Board25DConfig.BOARD_IMAGE_HEIGHT,
+            calibration = Board25DConfig.defaultCalibration
+        ),
+        // shatranj6_e9ef2426.jpg (874x703) — Classic Walnut & Maple Wood
+        Board25DGeometry(
+            id = ID_WALNUT_PLUS,
+            imageWidth = 874f,
+            imageHeight = 703f,
+            calibration = Board25DCalibration(
+                topLeft = Offset(0.20538f, 0.22688f),
+                topRight = Offset(0.79233f, 0.22688f),
+                bottomLeft = Offset(0.10961f, 0.85092f),
+                bottomRight = Offset(0.88959f, 0.85092f),
+                backRowPieceScale = 0.780f
+            )
+        ),
+        // shatranj5_33691bd6.jpg (841x673) — Emerald Kintsugi Marble
+        Board25DGeometry(
+            id = ID_EMERALD_GOLD,
+            imageWidth = 841f,
+            imageHeight = 673f,
+            calibration = Board25DCalibration(
+                topLeft = Offset(0.21700f, 0.26523f),
+                topRight = Offset(0.77883f, 0.26412f),
+                bottomLeft = Offset(0.13139f, 0.81204f),
+                bottomRight = Offset(0.86474f, 0.81315f),
+                backRowPieceScale = 0.792f
+            )
+        ),
+        // shatranj4_e6783c9c.jpg (870x697) — Ancient Carved Stone
+        Board25DGeometry(
+            id = ID_STONE,
+            imageWidth = 870f,
+            imageHeight = 697f,
+            calibration = Board25DCalibration(
+                topLeft = Offset(0.20115f, 0.23314f),
+                topRight = Offset(0.79713f, 0.23314f),
+                bottomLeft = Offset(0.12126f, 0.84075f),
+                bottomRight = Offset(0.87644f, 0.84075f),
+                backRowPieceScale = 0.813f
+            )
+        ),
+        // shatranj3_e6cf2fb2.jpg (880x673) — Crimson Wood & Gold Filigree
+        Board25DGeometry(
+            id = ID_CRIMSON,
+            imageWidth = 880f,
+            imageHeight = 673f,
+            calibration = Board25DCalibration(
+                topLeft = Offset(0.19091f, 0.25111f),
+                topRight = Offset(0.79886f, 0.25111f),
+                bottomLeft = Offset(0.11364f, 0.84621f),
+                bottomRight = Offset(0.88466f, 0.84844f),
+                backRowPieceScale = 0.812f
+            )
+        ),
+        // shatranj_7944181e.jpg (792x638) — Royal Navy Blue Marble & Silver
+        Board25DGeometry(
+            id = ID_SAPPHIRE,
+            imageWidth = 792f,
+            imageHeight = 638f,
+            calibration = Board25DCalibration(
+                topLeft = Offset(0.17045f, 0.19749f),
+                topRight = Offset(0.81439f, 0.19749f),
+                bottomLeft = Offset(0.09722f, 0.85110f),
+                bottomRight = Offset(0.88258f, 0.85110f),
+                backRowPieceScale = 0.841f
+            )
+        )
+    )
+
+    private val byId: Map<String, Board25DGeometry> = all.associateBy { it.id }
+
+    fun geometryFor(themeId: String): Board25DGeometry = byId[themeId] ?: all.first()
 }
 
 /**

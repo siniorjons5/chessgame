@@ -88,6 +88,7 @@ import com.example.chess.ChessPiece
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.ui.components.ChessPieceIcon
+import com.example.ui.components.board25DDrawableFor
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
 import com.example.ui.theme.BoardPalette
@@ -1192,7 +1193,10 @@ fun BoardThemeSelectorCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                BoardThemes.withIndex().chunked(2).forEach { rowItems ->
+                val displayThemes = remember {
+                    BoardThemes.withIndex().sortedByDescending { it.value.isPerspective25D }
+                }
+                displayThemes.chunked(2).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1217,7 +1221,7 @@ fun BoardThemeSelectorCard(
                             ) {
                                 if (theme.isPerspective25D) {
                                     Image(
-                                        painter = painterResource(id = R.drawable.chess_board_25d),
+                                        painter = painterResource(id = board25DDrawableFor(theme.id)),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier

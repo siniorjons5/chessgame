@@ -92,8 +92,11 @@ fun PerspectiveChessBoardView(
     onSquareClick: (Square) -> Unit,
     modifier: Modifier = Modifier,
     transparentOccludingPieces: Boolean = true,
-    calibration: Board25DCalibration = remember { Board25DConfig.defaultCalibration }
+    calibrationOverride: Board25DCalibration? = null
 ) {
+    val geometry = remember(palette.id) { Board25DThemes.geometryFor(palette.id) }
+    val calibration = calibrationOverride ?: geometry.calibration
+    val boardDrawableRes = remember(palette.id) { board25DDrawableFor(palette.id) }
     val legalTargets = remember(legalMoves) { legalMoves.map { it.to }.toSet() }
     val lastMove = boardState.lastMove
     val appearance = LocalPieceAppearance.current
@@ -117,12 +120,12 @@ fun PerspectiveChessBoardView(
         ) {
             val containerW = constraints.maxWidth.toFloat()
             val containerH = constraints.maxHeight.toFloat()
-            val imageRect = remember(containerW, containerH) {
+            val imageRect = remember(containerW, containerH, geometry.imageWidth, geometry.imageHeight) {
                 Board25DCalibration.computeFitRect(
                     containerWidth = containerW,
                     containerHeight = containerH,
-                    imageWidth = Board25DConfig.BOARD_IMAGE_WIDTH,
-                    imageHeight = Board25DConfig.BOARD_IMAGE_HEIGHT
+                    imageWidth = geometry.imageWidth,
+                    imageHeight = geometry.imageHeight
                 )
             }
 
@@ -141,10 +144,10 @@ fun PerspectiveChessBoardView(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                // 1. Background 2.5D wooden board image (exact aspect ratio, non-scrolling)
+                // 1. Background 2.5D board image (exact aspect ratio, non-scrolling)
                 Image(
-                    painter = painterResource(id = R.drawable.chess_board_25d),
-                    contentDescription = "تخته شطرنج ۲.۵ بعدی چوبی",
+                    painter = painterResource(id = boardDrawableRes),
+                    contentDescription = "تخته شطرنج ۲.۵ بعدی ${palette.titleFa}",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -468,6 +471,16 @@ internal fun stone25DDrawableFor(piece: ChessPiece): Int {
             PieceType.PAWN -> R.drawable.piece_25d_black_pawn
         }
     }
+}
+
+@DrawableRes
+fun board25DDrawableFor(themeId: String): Int = when (themeId) {
+    Board25DThemes.ID_WALNUT_PLUS -> R.drawable.chess_board_25d_walnut_plus
+    Board25DThemes.ID_EMERALD_GOLD -> R.drawable.chess_board_25d_emerald_gold
+    Board25DThemes.ID_STONE -> R.drawable.chess_board_25d_stone
+    Board25DThemes.ID_CRIMSON -> R.drawable.chess_board_25d_crimson
+    Board25DThemes.ID_SAPPHIRE -> R.drawable.chess_board_25d_sapphire
+    else -> R.drawable.chess_board_25d
 }
 
 private fun quadToPath(quad: List<Offset>): Path {
