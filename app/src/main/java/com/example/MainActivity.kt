@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.components.PreloadActive25DPieceSetEffect
 import com.example.ui.components.PreloadActivePieceSetEffect
 import com.example.ui.screens.BotSetupScreen
 import com.example.ui.screens.BotVsBotSetupScreen
@@ -51,6 +52,7 @@ fun WifiChessApp(
         whiteCustomArgb = uiState.whitePieceCustomArgb,
         blackCustomArgb = uiState.blackPieceCustomArgb
     )
+    PreloadActive25DPieceSetEffect(setId = uiState.pieceSet25DId)
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -75,6 +77,7 @@ fun WifiChessApp(
                     uiState = uiState,
                     onUpdateName = viewModel::updatePlayerName,
                     onSelectPieceSet = viewModel::selectPieceSet,
+                    onSelectPieceSet25D = viewModel::selectPieceSet25D,
                     onUpdatePieceScale = viewModel::updatePieceScale,
                     onUpdateWhiteCustomColor = viewModel::updateWhiteCustomColor,
                     onUpdateBlackCustomColor = viewModel::updateBlackCustomColor,
@@ -137,6 +140,7 @@ fun WifiChessApp(
                     onFlipBoard = viewModel::flipBoard,
                     onSelectBoardTheme = viewModel::selectBoardTheme,
                     onSelectPieceSet = viewModel::selectPieceSet,
+                    onSelectPieceSet25D = viewModel::selectPieceSet25D,
                     onUpdatePieceScale = viewModel::updatePieceScale,
                     onUpdateWhiteCustomColor = viewModel::updateWhiteCustomColor,
                     onUpdateBlackCustomColor = viewModel::updateBlackCustomColor,

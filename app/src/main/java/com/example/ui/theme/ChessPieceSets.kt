@@ -30,7 +30,8 @@ data class PieceAppearanceConfig(
     val blackColorCol: Int = ChessPieceSets.DEFAULT_BLACK_COLOR_COL,
     val pieceScaleFactor: Float = ChessPieceSets.DEFAULT_PIECE_SCALE,
     val whiteCustomArgb: Long = 0L,
-    val blackCustomArgb: Long = 0L
+    val blackCustomArgb: Long = 0L,
+    val pieceSet25DId: String = PieceSets25D.DEFAULT_ID
 ) {
     fun colorColumnFor(color: PieceColor): Int {
         return when (color) {

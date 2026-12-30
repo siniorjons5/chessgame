@@ -88,6 +88,7 @@ import com.example.chess.ChessPiece
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.ui.components.ChessPieceIcon
+import com.example.ui.components.PieceSets25DPickerCard
 import com.example.ui.components.board25DDrawableFor
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
@@ -115,6 +116,7 @@ fun SettingsScreen(
     uiState: ChessUiState,
     onUpdateName: (String) -> Unit,
     onSelectPieceSet: (String) -> Unit,
+    onSelectPieceSet25D: (String) -> Unit = {},
     onUpdatePieceScale: (Float) -> Unit,
     onUpdateWhiteCustomColor: (Long) -> Unit,
     onUpdateBlackCustomColor: (Long) -> Unit,
@@ -187,6 +189,14 @@ fun SettingsScreen(
                 PieceSizeSelectorCard(
                     pieceScaleFactor = uiState.pieceScaleFactor,
                     onUpdatePieceScale = onUpdatePieceScale
+                )
+
+                // 2.5D Piece Sets (4 complete uploaded packs with 4-frame selection animation)
+                PieceSets25DPickerCard(
+                    selected25DSetId = uiState.pieceSet25DId,
+                    active2DSetId = uiState.pieceSetId,
+                    palette = uiState.activeBoardPalette,
+                    onSelect25DSet = onSelectPieceSet25D
                 )
 
                 // Full Custom HSV Color Picker + 16 Character Sets
@@ -1324,6 +1334,7 @@ private fun SettingsToggleRow(
 fun InGameAppearanceDialog(
     uiState: ChessUiState,
     onSelectPieceSet: (String) -> Unit,
+    onSelectPieceSet25D: (String) -> Unit = {},
     onUpdatePieceScale: (Float) -> Unit,
     onUpdateWhiteCustomColor: (Long) -> Unit,
     onUpdateBlackCustomColor: (Long) -> Unit,
@@ -1353,6 +1364,14 @@ fun InGameAppearanceDialog(
                     pieceScaleFactor = uiState.pieceScaleFactor,
                     onUpdatePieceScale = onUpdatePieceScale
                 )
+                if (uiState.activeBoardPalette.isPerspective25D) {
+                    PieceSets25DPickerCard(
+                        selected25DSetId = uiState.pieceSet25DId,
+                        active2DSetId = uiState.pieceSetId,
+                        palette = uiState.activeBoardPalette,
+                        onSelect25DSet = onSelectPieceSet25D
+                    )
+                }
                 ChessPieceCharacterPickerSection(
                     selectedSetId = uiState.pieceSetId,
                     whiteColorCol = uiState.whitePieceColorCol,

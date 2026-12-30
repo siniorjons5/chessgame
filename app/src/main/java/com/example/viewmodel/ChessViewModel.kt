@@ -39,6 +39,7 @@ import com.example.ui.theme.BoardPalette
 import com.example.ui.theme.BoardThemes
 import com.example.ui.theme.ChessPieceSets
 import com.example.ui.theme.PieceAppearanceConfig
+import com.example.ui.theme.PieceSets25D
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -123,6 +124,7 @@ data class ChessUiState(
     val pieceScaleFactor: Float = ChessPieceSets.DEFAULT_PIECE_SCALE,
     val whitePieceCustomArgb: Long = 0L,
     val blackPieceCustomArgb: Long = 0L,
+    val pieceSet25DId: String = PieceSets25D.DEFAULT_ID,
     val soundEnabled: Boolean = true,
     val showThreatHighlights: Boolean = true,
     val transparentOccludingPieces: Boolean = true,
@@ -181,7 +183,8 @@ data class ChessUiState(
                 ChessPieceSets.MAX_PIECE_SCALE
             ),
             whiteCustomArgb = whitePieceCustomArgb,
-            blackCustomArgb = blackPieceCustomArgb
+            blackCustomArgb = blackPieceCustomArgb,
+            pieceSet25DId = PieceSets25D.normalizeId(pieceSet25DId)
         )
 
     val isWifiGame: Boolean
@@ -233,7 +236,10 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             blackBotConfig = initialBlackArena,
             arenaWhiteName = initialWhiteArena.displayLabel(),
             arenaBlackName = initialBlackArena.displayLabel(),
-            transparentOccludingPieces = uiPrefs.getBoolean(KEY_TRANSPARENT_OCCLUDING, true)
+            transparentOccludingPieces = uiPrefs.getBoolean(KEY_TRANSPARENT_OCCLUDING, true),
+            pieceSet25DId = PieceSets25D.normalizeId(
+                uiPrefs.getString(KEY_PIECE_SET_25D, PieceSets25D.DEFAULT_ID) ?: PieceSets25D.DEFAULT_ID
+            )
         )
     )
     val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
@@ -407,6 +413,19 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val normalized = ChessPieceSets.normalizeSetId(setId)
         _uiState.update { it.copy(pieceSetId = normalized) }
         persistProfile { it.copy(preferredPieceSetId = normalized) }
+    }
+
+    fun selectPieceSet25D(setId: String) {
+        val normalized = PieceSets25D.normalizeId(setId)
+        uiPrefs.edit().putString(KEY_PIECE_SET_25D, normalized).apply()
+        _uiState.update {
+            it.copy(
+                pieceSet25DId = normalized,
+                // Switch away from any 2D override so the selected 2.5D set appears immediately on 2.5D boards
+                pieceSetId = ChessPieceSets.CLASSIC_ID
+            )
+        }
+        persistProfile { it.copy(preferredPieceSetId = ChessPieceSets.CLASSIC_ID) }
     }
 
     fun selectWhitePieceColor(colIndex: Int) {
@@ -1786,5 +1805,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val KEY_TRANSPARENT_OCCLUDING = "transparent_occluding_pieces"
+        private const val KEY_PIECE_SET_25D = "selected_piece_set_25d"
     }
 }

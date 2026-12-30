@@ -64,6 +64,7 @@ import com.example.ui.theme.BoardPalette
 import com.example.ui.theme.ChessPieceSets
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalPieceAppearance
+import com.example.ui.theme.PieceSets25D
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -102,6 +103,8 @@ fun PerspectiveChessBoardView(
     val appearance = LocalPieceAppearance.current
     val userPieceScale = appearance.pieceScaleFactor
         .coerceIn(ChessPieceSets.MIN_PIECE_SCALE, ChessPieceSets.MAX_PIECE_SCALE)
+    val active25DSetId = PieceSets25D.normalizeId(appearance.pieceSet25DId)
+    val active25DSetDef = remember(active25DSetId) { PieceSets25D.findById(active25DSetId) }
     val useStone25D = Board25DConfig.useStone25DPiecesByDefault &&
         appearance.setId == ChessPieceSets.CLASSIC_ID
 
@@ -368,9 +371,24 @@ fun PerspectiveChessBoardView(
                                     1f
                                 }
 
-                                val topLeftX = (baseAnchor.x - drawWidthPx * 0.5f).roundToInt()
-                                val topLeftY = (baseAnchor.y - drawHeightPx * baselineFraction - liftPx).roundToInt()
-                                val widthDp = with(density) { drawWidthPx.toDp() }
+                                val useSpriteAnim = isSelected && useStone25D &&
+                                    active25DSetDef.hasSpriteAnim(piece.color)
+                                val animFrameBitmap = rememberSelected25DAnimFrame(
+                                    setId = active25DSetId,
+                                    piece = piece,
+                                    isSelected = useSpriteAnim
+                                )
+                                val showingSpriteAnim = animFrameBitmap != null
+
+                                val renderWidthPx = if (showingSpriteAnim) {
+                                    drawWidthPx * PieceSets25D.ANIM_WIDTH_RATIO_OVER_STATIC
+                                } else {
+                                    drawWidthPx
+                                }
+                                val topLeftX = (baseAnchor.x - renderWidthPx * 0.5f).roundToInt()
+                                val topLeftY = (baseAnchor.y - drawHeightPx * baselineFraction -
+                                    if (showingSpriteAnim) 0f else liftPx).roundToInt()
+                                val widthDp = with(density) { renderWidthPx.toDp() }
                                 val heightDp = with(density) { drawHeightPx.toDp() }
 
                                 val zIndexValue = (visualRow * 10 + visualCol + if (isSelected) 5 else 0).toFloat()
@@ -382,7 +400,7 @@ fun PerspectiveChessBoardView(
                                         .size(width = widthDp, height = heightDp)
                                         .alpha(pieceAlpha)
                                         .then(
-                                            if (isSelected) {
+                                            if (isSelected && !showingSpriteAnim) {
                                                 Modifier.graphicsLayer {
                                                     transformOrigin = TransformOrigin(0.5f, baselineFraction)
                                                     rotationZ = selectedMotion.rotationDeg
@@ -395,7 +413,7 @@ fun PerspectiveChessBoardView(
                                         ),
                                     contentAlignment = Alignment.BottomCenter
                                 ) {
-                                    if (isSelected) {
+                                    if (isSelected && !showingSpriteAnim) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             drawSelectionMotionArcs(
                                                 center = Offset(size.width * 0.5f, size.height * 0.42f),
@@ -409,8 +427,10 @@ fun PerspectiveChessBoardView(
                                     }
                                     if (useStone25D) {
                                         Stone25DPieceSprite(
+                                            setId = active25DSetId,
                                             piece = piece,
                                             visualState = visualState,
+                                            animFrameOverride = animFrameBitmap,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     } else {
@@ -432,23 +452,47 @@ fun PerspectiveChessBoardView(
 
 @Composable
 private fun Stone25DPieceSprite(
+    setId: String,
     piece: ChessPiece,
     visualState: PieceVisualState,
+    animFrameOverride: androidx.compose.ui.graphics.ImageBitmap? = null,
     modifier: Modifier = Modifier
 ) {
-    val resId = stone25DDrawableFor(piece)
     val stateTint = when (visualState) {
         PieceVisualState.SELECTED_GREEN -> ColorFilter.tint(Color(0x342ECC71), BlendMode.SrcAtop)
         PieceVisualState.THREATENED_RED -> ColorFilter.tint(Color(0x48FF3B3B), BlendMode.SrcAtop)
         PieceVisualState.NORMAL -> null
     }
-    Image(
-        painter = painterResource(id = resId),
-        contentDescription = "${pieceColorFa(piece.color)} ${pieceTypeFa(piece.type)}",
-        contentScale = ContentScale.Fit,
-        colorFilter = stateTint,
-        modifier = modifier
-    )
+    val desc = "${pieceColorFa(piece.color)} ${pieceTypeFa(piece.type)}"
+    if (animFrameOverride != null) {
+        Image(
+            bitmap = animFrameOverride,
+            contentDescription = desc,
+            contentScale = ContentScale.Fit,
+            colorFilter = stateTint,
+            modifier = modifier
+        )
+        return
+    }
+    val assetBitmap = rememberPiece25DStaticBitmap(setId = setId, piece = piece)
+    if (assetBitmap != null) {
+        Image(
+            bitmap = assetBitmap,
+            contentDescription = desc,
+            contentScale = ContentScale.Fit,
+            colorFilter = stateTint,
+            modifier = modifier
+        )
+    } else {
+        val resId = stone25DDrawableFor(piece)
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = desc,
+            contentScale = ContentScale.Fit,
+            colorFilter = stateTint,
+            modifier = modifier
+        )
+    }
 }
 
 @DrawableRes

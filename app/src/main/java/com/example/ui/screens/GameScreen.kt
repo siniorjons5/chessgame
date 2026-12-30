@@ -138,6 +138,7 @@ fun GameScreen(
     onFlipBoard: () -> Unit,
     onSelectBoardTheme: (Int) -> Unit,
     onSelectPieceSet: (String) -> Unit,
+    onSelectPieceSet25D: (String) -> Unit = {},
     onUpdatePieceScale: (Float) -> Unit,
     onUpdateWhiteCustomColor: (Long) -> Unit,
     onUpdateBlackCustomColor: (Long) -> Unit,
@@ -776,6 +777,7 @@ fun GameScreen(
         InGameAppearanceDialog(
             uiState = uiState,
             onSelectPieceSet = onSelectPieceSet,
+            onSelectPieceSet25D = onSelectPieceSet25D,
             onUpdatePieceScale = onUpdatePieceScale,
             onUpdateWhiteCustomColor = onUpdateWhiteCustomColor,
             onUpdateBlackCustomColor = onUpdateBlackCustomColor,
