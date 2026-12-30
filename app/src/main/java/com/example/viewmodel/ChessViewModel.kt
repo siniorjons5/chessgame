@@ -125,6 +125,8 @@ data class ChessUiState(
     val blackPieceCustomArgb: Long = 0L,
     val soundEnabled: Boolean = true,
     val showThreatHighlights: Boolean = true,
+    val transparentOccludingPieces: Boolean = true,
+    val canUndoLastPlayerMove: Boolean = false,
     val boardState: BoardState = ChessEngine.initialState(),
     val selectedSquare: Square? = null,
     val legalMovesForSelected: List<ChessMove> = emptyList(),
@@ -213,6 +215,7 @@ private fun defaultDeviceDisplayName(): String {
 
 class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val uiPrefs = application.applicationContext.getSharedPreferences("chess_ui_prefs", android.content.Context.MODE_PRIVATE)
     private val wifiManager = WifiChessManager(application.applicationContext)
     private val soundPlayer = ChessSoundPlayer()
     private val engineRegistry = BotEngineRegistry.createForAndroid(application.applicationContext)
@@ -229,7 +232,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             whiteBotConfig = initialWhiteArena,
             blackBotConfig = initialBlackArena,
             arenaWhiteName = initialWhiteArena.displayLabel(),
-            arenaBlackName = initialBlackArena.displayLabel()
+            arenaBlackName = initialBlackArena.displayLabel(),
+            transparentOccludingPieces = uiPrefs.getBoolean(KEY_TRANSPARENT_OCCLUDING, true)
         )
     )
     val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
@@ -493,6 +497,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         showToast(if (nextEnabled) "نمایش مهره‌های در خطر فعال شد" else "نمایش مهره‌های در خطر خاموش شد")
     }
 
+    fun toggleTransparentOccludingPieces() {
+        val nextEnabled = !_uiState.value.transparentOccludingPieces
+        uiPrefs.edit().putBoolean(KEY_TRANSPARENT_OCCLUDING, nextEnabled).apply()
+        _uiState.update { it.copy(transparentOccludingPieces = nextEnabled) }
+        showToast(if (nextEnabled) "شفاف‌سازی مهره جلویی فعال شد" else "شفاف‌سازی مهره جلویی خاموش شد")
+    }
+
     fun openHostWifiScreen() {
         cancelBotThinking()
         refreshNetworkStatus()
@@ -733,7 +744,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 waitingForOfferResponse = false,
                 currentBotTier = initialTier,
                 isBotThinking = false,
-                lastMoveAssessment = null
+                lastMoveAssessment = null,
+                canUndoLastPlayerMove = false
             )
         }
 
@@ -875,7 +887,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 boardState = nextBoard,
                 selectedSquare = null,
                 legalMovesForSelected = emptyList(),
-                pendingPromotion = null
+                pendingPromotion = null,
+                canUndoLastPlayerMove = if (current.isBotGame && stateBefore.turn == current.localPlayerColor) {
+                    true
+                } else {
+                    it.canUndoLastPlayerMove
+                }
             )
         }
 
@@ -1282,6 +1299,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             state.isBotGame -> {
+                if (!state.canUndoLastPlayerMove) return
                 cancelBotThinking()
                 // Undo back to the player's turn (2 plies if bot already replied, 1 ply if bot was thinking)
                 val targetState = if (state.boardState.turn == state.localPlayerColor) {
@@ -1299,6 +1317,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                         selectedSquare = null,
                         legalMovesForSelected = emptyList(),
                         pendingPromotion = null,
+                        canUndoLastPlayerMove = false,
                         lastMoveAssessment = currentBotMoveLogs.lastOrNull()?.assessment
                     )
                 }
@@ -1763,5 +1782,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         engineRegistry.releaseAll()
         soundPlayer.release()
         wifiManager.release()
+    }
+
+    companion object {
+        private const val KEY_TRANSPARENT_OCCLUDING = "transparent_occluding_pieces"
     }
 }

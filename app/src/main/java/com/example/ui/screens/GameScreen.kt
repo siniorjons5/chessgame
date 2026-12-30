@@ -2,10 +2,12 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,12 +69,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -80,6 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,9 +98,13 @@ import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.ui.components.BotVsBotLiveControlsDialog
+import com.example.ui.components.BoardZoomControlBar
+import com.example.ui.components.BoardZoomDefaults
 import com.example.ui.components.ChatAndStickersDialog
 import com.example.ui.components.ChessBoardView
 import com.example.ui.components.ChessPieceIcon
+import com.example.ui.components.MiniBoard2DPreview
+import com.example.ui.components.ZoomableBoardViewport
 import com.example.ui.components.pieceTypeFa
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
@@ -133,6 +143,7 @@ fun GameScreen(
     onUpdateBlackCustomColor: (Long) -> Unit,
     onToggleSound: () -> Unit,
     onToggleThreatHighlights: () -> Unit,
+    onToggleTransparentOccluding: () -> Unit = {},
     onRematch: () -> Unit,
     onRespondOffer: (Boolean) -> Unit,
     onSendChatMessage: (String) -> Unit,
@@ -151,6 +162,33 @@ fun GameScreen(
     var showChatDialog by remember { mutableStateOf(false) }
     var showLiveArenaSettings by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
+    var showZoomPanel by remember { mutableStateOf(false) }
+    var boardZoomScale by remember { mutableFloatStateOf(BoardZoomDefaults.DEFAULT_ZOOM) }
+    var boardPanOffset by remember { mutableStateOf(Offset.Zero) }
+    val is25DBoard = uiState.activeBoardPalette.isPerspective25D
+
+    LaunchedEffect(is25DBoard) {
+        if (!is25DBoard) {
+            showZoomPanel = false
+        }
+    }
+
+    val updateZoomScale: (Float) -> Unit = { newZoom ->
+        val oldZoom = boardZoomScale
+        val clamped = newZoom.coerceIn(BoardZoomDefaults.MIN_ZOOM, BoardZoomDefaults.MAX_ZOOM)
+        boardZoomScale = clamped
+        boardPanOffset = if (clamped <= BoardZoomDefaults.MIN_ZOOM + 0.001f || oldZoom <= BoardZoomDefaults.MIN_ZOOM + 0.001f) {
+            Offset.Zero
+        } else {
+            val factor = ((clamped - BoardZoomDefaults.MIN_ZOOM) / (oldZoom - BoardZoomDefaults.MIN_ZOOM))
+                .coerceIn(0f, 1.5f)
+            boardPanOffset * factor
+        }
+    }
+    val resetZoom: () -> Unit = {
+        boardZoomScale = BoardZoomDefaults.MIN_ZOOM
+        boardPanOffset = Offset.Zero
+    }
 
     val handleExitRequest = {
         if (!uiState.boardState.status.isGameOver && !uiState.opponentDisconnected) {
@@ -167,12 +205,16 @@ fun GameScreen(
 
     val whitePlayerName = when {
         uiState.isBotVsBotGame -> uiState.arenaWhiteName
+        uiState.isBotGame && uiState.localPlayerColor == PieceColor.WHITE -> uiState.playerName.ifBlank { "بازیکن" }
+        uiState.isBotGame -> "ربات"
         !uiState.isWifiGame -> uiState.playerName.ifBlank { "بازیکن سفید" }
         uiState.localPlayerColor == PieceColor.WHITE -> uiState.playerName.ifBlank { "شما" }
         else -> uiState.opponentName
     }
     val blackPlayerName = when {
         uiState.isBotVsBotGame -> uiState.arenaBlackName
+        uiState.isBotGame && uiState.localPlayerColor == PieceColor.BLACK -> uiState.playerName.ifBlank { "بازیکن" }
+        uiState.isBotGame -> "ربات"
         !uiState.isWifiGame -> uiState.opponentName.ifBlank { "بازیکن سیاه" }
         uiState.localPlayerColor == PieceColor.BLACK -> uiState.playerName.ifBlank { "شما" }
         else -> uiState.opponentName
@@ -208,17 +250,43 @@ fun GameScreen(
                             .fillMaxHeight(),
                         contentAlignment = Alignment.Center
                     ) {
-                        ChessBoardView(
-                            boardState = uiState.boardState,
-                            palette = uiState.activeBoardPalette,
-                            flipped = uiState.boardFlipped,
-                            selectedSquare = uiState.selectedSquare,
-                            legalMoves = uiState.legalMovesForSelected,
-                            threatenedSquares = threatenedSquares,
-                            interactive = uiState.canLocalPlayerMoveNow,
-                            onSquareClick = onSquareTapped,
-                            modifier = Modifier.fillMaxHeight(0.95f)
-                        )
+                        if (is25DBoard) {
+                            ZoomableBoardViewport(
+                                zoomScale = boardZoomScale,
+                                panOffset = boardPanOffset,
+                                onTransformChange = { newZoom, newPan ->
+                                    boardZoomScale = newZoom
+                                    boardPanOffset = newPan
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                ChessBoardView(
+                                    boardState = uiState.boardState,
+                                    palette = uiState.activeBoardPalette,
+                                    flipped = uiState.boardFlipped,
+                                    selectedSquare = uiState.selectedSquare,
+                                    legalMoves = uiState.legalMovesForSelected,
+                                    threatenedSquares = threatenedSquares,
+                                    interactive = uiState.canLocalPlayerMoveNow,
+                                    transparentOccludingPieces = uiState.transparentOccludingPieces,
+                                    onSquareClick = onSquareTapped,
+                                    modifier = Modifier.fillMaxHeight(0.96f)
+                                )
+                            }
+                        } else {
+                            ChessBoardView(
+                                boardState = uiState.boardState,
+                                palette = uiState.activeBoardPalette,
+                                flipped = uiState.boardFlipped,
+                                selectedSquare = uiState.selectedSquare,
+                                legalMoves = uiState.legalMovesForSelected,
+                                threatenedSquares = threatenedSquares,
+                                interactive = uiState.canLocalPlayerMoveNow,
+                                transparentOccludingPieces = false,
+                                onSquareClick = onSquareTapped,
+                                modifier = Modifier.fillMaxHeight(0.96f)
+                            )
+                        }
                     }
 
                     Column(
@@ -230,34 +298,65 @@ fun GameScreen(
                         GameHeaderBar(
                             uiState = uiState,
                             threatCount = threatenedSquares.size,
+                            is25DBoard = is25DBoard,
+                            zoomScale = boardZoomScale,
+                            isZoomPanelOpen = showZoomPanel,
+                            onToggleZoomPanel = { showZoomPanel = !showZoomPanel },
                             onToggleSound = onToggleSound,
+                            onUndo = onUndo,
                             onToggleThreatHighlights = onToggleThreatHighlights,
                             onOpenAppearance = { showAppearanceDialog = true },
                             onBackClick = handleExitRequest
                         )
 
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PlayerHudBar(
-                                name = topName,
-                                color = topColor,
-                                isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
-                                timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                                showClock = uiState.timeControlSeconds > 0,
-                                capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                                advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
-                            )
-
-                            StatusAndHistoryStrip(uiState = uiState)
-
-                            PlayerHudBar(
-                                name = bottomName,
-                                color = bottomColor,
-                                isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
-                                timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                                showClock = uiState.timeControlSeconds > 0,
-                                capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                                advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
-                            )
+                        if (is25DBoard) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                GameTurnStatusPill(
+                                    uiState = uiState,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                )
+                                TopGameOverviewPanel(
+                                    uiState = uiState,
+                                    topName = topName,
+                                    topColor = topColor,
+                                    bottomName = bottomName,
+                                    bottomColor = bottomColor,
+                                    materialBalance = materialBalance,
+                                    miniBoardSize = 132.dp,
+                                    onMiniBoardClick = {
+                                        if (boardZoomScale > BoardZoomDefaults.MIN_ZOOM + 0.01f) {
+                                            resetZoom()
+                                        } else {
+                                            updateZoomScale(BoardZoomDefaults.DEFAULT_ZOOM)
+                                        }
+                                    }
+                                )
+                                if (uiState.isBotVsBotGame) {
+                                    StatusAndHistoryStrip(uiState = uiState)
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PlayerHudBar(
+                                    name = topName,
+                                    color = topColor,
+                                    isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
+                                    timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                                    showClock = uiState.timeControlSeconds > 0,
+                                    capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                                    advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                                )
+                                StatusAndHistoryStrip(uiState = uiState)
+                                PlayerHudBar(
+                                    name = bottomName,
+                                    color = bottomColor,
+                                    isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
+                                    timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                                    showClock = uiState.timeControlSeconds > 0,
+                                    capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                                    advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                                )
+                            }
                         }
 
                         if (uiState.boardState.status.isGameOver || uiState.opponentDisconnected) {
@@ -275,18 +374,6 @@ fun GameScreen(
                                 onOpenLiveSettings = { showLiveArenaSettings = true },
                                 onFlipBoard = onFlipBoard,
                                 onRestartMatch = onRematch
-                            )
-                        } else {
-                            GameActionBar(
-                                uiState = uiState,
-                                onUndo = onUndo,
-                                onOfferDraw = onOfferDraw,
-                                onOpenChat = {
-                                    onMarkChatRead()
-                                    showChatDialog = true
-                                },
-                                onFlipBoard = onFlipBoard,
-                                onResign = { showResignConfirm = true }
                             )
                         }
                     }
@@ -307,60 +394,125 @@ fun GameScreen(
                         GameHeaderBar(
                             uiState = uiState,
                             threatCount = threatenedSquares.size,
+                            is25DBoard = is25DBoard,
+                            zoomScale = boardZoomScale,
+                            isZoomPanelOpen = showZoomPanel,
+                            onToggleZoomPanel = { showZoomPanel = !showZoomPanel },
                             onToggleSound = onToggleSound,
+                            onUndo = onUndo,
                             onToggleThreatHighlights = onToggleThreatHighlights,
                             onOpenAppearance = { showAppearanceDialog = true },
                             onBackClick = handleExitRequest
                         )
 
-                        StatusAndHistoryStrip(uiState = uiState)
+                        if (is25DBoard) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GameTurnStatusPill(uiState = uiState)
+                            }
+                        }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        if (!is25DBoard || uiState.isBotVsBotGame) {
+                            StatusAndHistoryStrip(uiState = uiState)
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
 
-                        PlayerHudBar(
-                            name = topName,
-                            color = topColor,
-                            isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
-                            timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                            showClock = uiState.timeControlSeconds > 0,
-                            capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                            advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
-                        )
+                        if (is25DBoard) {
+                            TopGameOverviewPanel(
+                                uiState = uiState,
+                                topName = topName,
+                                topColor = topColor,
+                                bottomName = bottomName,
+                                bottomColor = bottomColor,
+                                materialBalance = materialBalance,
+                                miniBoardSize = 168.dp,
+                                onMiniBoardClick = {
+                                    if (boardZoomScale > BoardZoomDefaults.MIN_ZOOM + 0.01f) {
+                                        resetZoom()
+                                    } else {
+                                        updateZoomScale(BoardZoomDefaults.DEFAULT_ZOOM)
+                                    }
+                                }
+                            )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ChessBoardView(
-                                boardState = uiState.boardState,
-                                palette = uiState.activeBoardPalette,
-                                flipped = uiState.boardFlipped,
-                                selectedSquare = uiState.selectedSquare,
-                                legalMoves = uiState.legalMovesForSelected,
-                                threatenedSquares = threatenedSquares,
-                                interactive = uiState.canLocalPlayerMoveNow,
-                                onSquareClick = onSquareTapped,
-                                modifier = Modifier.fillMaxWidth()
+                            ZoomableBoardViewport(
+                                zoomScale = boardZoomScale,
+                                panOffset = boardPanOffset,
+                                onTransformChange = { newZoom, newPan ->
+                                    boardZoomScale = newZoom
+                                    boardPanOffset = newPan
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            ) {
+                                ChessBoardView(
+                                    boardState = uiState.boardState,
+                                    palette = uiState.activeBoardPalette,
+                                    flipped = uiState.boardFlipped,
+                                    selectedSquare = uiState.selectedSquare,
+                                    legalMoves = uiState.legalMovesForSelected,
+                                    threatenedSquares = threatenedSquares,
+                                    interactive = uiState.canLocalPlayerMoveNow,
+                                    transparentOccludingPieces = uiState.transparentOccludingPieces,
+                                    onSquareClick = onSquareTapped,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            // Classic original 2D board layout: fixed board with top & bottom PlayerHudBars
+                            PlayerHudBar(
+                                name = topName,
+                                color = topColor,
+                                isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
+                                timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                                showClock = uiState.timeControlSeconds > 0,
+                                capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                                advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ChessBoardView(
+                                    boardState = uiState.boardState,
+                                    palette = uiState.activeBoardPalette,
+                                    flipped = uiState.boardFlipped,
+                                    selectedSquare = uiState.selectedSquare,
+                                    legalMoves = uiState.legalMovesForSelected,
+                                    threatenedSquares = threatenedSquares,
+                                    interactive = uiState.canLocalPlayerMoveNow,
+                                    transparentOccludingPieces = false,
+                                    onSquareClick = onSquareTapped,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            PlayerHudBar(
+                                name = bottomName,
+                                color = bottomColor,
+                                isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
+                                timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                                showClock = uiState.timeControlSeconds > 0,
+                                capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
+                                advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        PlayerHudBar(
-                            name = bottomName,
-                            color = bottomColor,
-                            isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
-                            timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                            showClock = uiState.timeControlSeconds > 0,
-                            capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                            advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Box(modifier = Modifier.navigationBarsPadding().padding(bottom = 10.dp)) {
                             if (uiState.boardState.status.isGameOver || uiState.opponentDisconnected) {
@@ -379,21 +531,48 @@ fun GameScreen(
                                     onFlipBoard = onFlipBoard,
                                     onRestartMatch = onRematch
                                 )
-                            } else {
-                                GameActionBar(
-                                    uiState = uiState,
-                                    onUndo = onUndo,
-                                    onOfferDraw = onOfferDraw,
-                                    onOpenChat = {
-                                        onMarkChatRead()
-                                        showChatDialog = true
-                                    },
-                                    onFlipBoard = onFlipBoard,
-                                    onResign = { showResignConfirm = true }
-                                )
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Floating Zoom Slider Popover (2.5D mode only, triggered by top header zoom icon)
+        AnimatedVisibility(
+            visible = is25DBoard && showZoomPanel,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 56.dp, start = 14.dp, end = 14.dp)
+        ) {
+            Surface(
+                color = WalnutElevated.copy(alpha = 0.98f),
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = 12.dp,
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .border(1.dp, AntiqueGold.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                    .testTag("zoom_popover_panel")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    BoardZoomControlBar(
+                        zoomScale = boardZoomScale,
+                        onZoomChange = updateZoomScale,
+                        onResetZoom = resetZoom
+                    )
+                    Text(
+                        text = "با دو انگشت زوم و با یک یا دو انگشت صفحه را جابه‌جا کنید",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarmIvoryMuted,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
@@ -601,8 +780,79 @@ fun GameScreen(
             onUpdateWhiteCustomColor = onUpdateWhiteCustomColor,
             onUpdateBlackCustomColor = onUpdateBlackCustomColor,
             onSelectBoardTheme = onSelectBoardTheme,
+            onToggleTransparentOccluding = onToggleTransparentOccluding,
             onDismiss = { showAppearanceDialog = false }
         )
+    }
+}
+
+@Composable
+private fun GameTurnStatusPill(
+    uiState: ChessUiState,
+    modifier: Modifier = Modifier
+) {
+    val isWifi = uiState.isWifiGame
+    val pillBg = when {
+        uiState.opponentDisconnected -> RubyContainer
+        uiState.boardState.status is GameStatus.Check -> RubyContainer
+        isWifi -> JadeContainer
+        else -> WalnutElevated
+    }
+    val pillBorder = when {
+        uiState.opponentDisconnected || uiState.boardState.status is GameStatus.Check -> RubyCrimson
+        isWifi -> JadeEmerald
+        else -> AntiqueGold.copy(alpha = 0.55f)
+    }
+    val turnHeadline = when {
+        uiState.opponentDisconnected -> "اتصال قطع شد"
+        uiState.boardState.status is GameStatus.Check -> stringResource(R.string.check_status)
+        uiState.boardState.status.isGameOver -> "پایان بازی"
+        uiState.isBotVsBotGame && uiState.isBotMatchPaused -> "مسابقه متوقف"
+        uiState.isBotVsBotGame && uiState.isBotThinking -> {
+            if (uiState.boardState.turn == PieceColor.WHITE) "سفید در حال تفکر…" else "سیاه در حال تفکر…"
+        }
+        uiState.isBotThinking -> "ربات در حال تفکر…"
+        uiState.isBotGame && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
+        isWifi && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
+        isWifi -> stringResource(R.string.opponent_turn)
+        uiState.boardState.turn == PieceColor.WHITE -> stringResource(R.string.white_turn)
+        else -> stringResource(R.string.black_turn)
+    }
+
+    Surface(
+        color = pillBg,
+        shape = RoundedCornerShape(50),
+        modifier = modifier.border(1.dp, pillBorder.copy(alpha = 0.7f), RoundedCornerShape(50))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (uiState.isBotThinking) {
+                CircularProgressIndicator(
+                    color = AntiqueGoldLight,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            } else if (isWifi) {
+                Icon(
+                    imageVector = if (uiState.opponentDisconnected) Icons.Default.WifiOff else Icons.Default.Wifi,
+                    contentDescription = null,
+                    tint = if (uiState.opponentDisconnected) RubyCrimson else JadeEmerald,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            }
+            Text(
+                text = turnHeadline,
+                style = MaterialTheme.typography.labelLarge,
+                color = WarmIvory,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -610,11 +860,20 @@ fun GameScreen(
 private fun GameHeaderBar(
     uiState: ChessUiState,
     threatCount: Int,
+    is25DBoard: Boolean,
+    zoomScale: Float,
+    isZoomPanelOpen: Boolean,
+    onToggleZoomPanel: () -> Unit,
     onToggleSound: () -> Unit,
+    onUndo: () -> Unit,
     onToggleThreatHighlights: () -> Unit,
     onOpenAppearance: () -> Unit,
     onBackClick: () -> Unit
 ) {
+    val formattedZoom = remember(zoomScale) {
+        String.format(Locale.US, "%.1f×", zoomScale.coerceIn(BoardZoomDefaults.MIN_ZOOM, BoardZoomDefaults.MAX_ZOOM))
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -635,70 +894,20 @@ private fun GameHeaderBar(
             )
         }
 
-        // Turn / Status Pill
-        val isWifi = uiState.isWifiGame
-        val pillBg = when {
-            uiState.opponentDisconnected -> RubyContainer
-            uiState.boardState.status is GameStatus.Check -> RubyContainer
-            isWifi -> JadeContainer
-            else -> WalnutElevated
-        }
-        val pillBorder = when {
-            uiState.opponentDisconnected || uiState.boardState.status is GameStatus.Check -> RubyCrimson
-            isWifi -> JadeEmerald
-            else -> AntiqueGold.copy(alpha = 0.55f)
-        }
-        val turnHeadline = when {
-            uiState.opponentDisconnected -> "اتصال قطع شد"
-            uiState.boardState.status is GameStatus.Check -> stringResource(R.string.check_status)
-            uiState.boardState.status.isGameOver -> "پایان بازی"
-            uiState.isBotVsBotGame && uiState.isBotMatchPaused -> "مسابقه متوقف"
-            uiState.isBotVsBotGame && uiState.isBotThinking -> {
-                if (uiState.boardState.turn == PieceColor.WHITE) "سفید در حال تفکر…" else "سیاه در حال تفکر…"
-            }
-            uiState.isBotThinking -> "ربات در حال تفکر…"
-            uiState.isBotGame && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
-            isWifi && uiState.boardState.turn == uiState.localPlayerColor -> stringResource(R.string.your_turn)
-            isWifi -> stringResource(R.string.opponent_turn)
-            uiState.boardState.turn == PieceColor.WHITE -> stringResource(R.string.white_turn)
-            else -> stringResource(R.string.black_turn)
-        }
-
-        Surface(
-            color = pillBg,
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.border(1.dp, pillBorder.copy(alpha = 0.7f), RoundedCornerShape(50))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (!is25DBoard) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
-                if (uiState.isBotThinking) {
-                    CircularProgressIndicator(
-                        color = AntiqueGoldLight,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                } else if (isWifi) {
-                    Icon(
-                        imageVector = if (uiState.opponentDisconnected) Icons.Default.WifiOff else Icons.Default.Wifi,
-                        contentDescription = null,
-                        tint = if (uiState.opponentDisconnected) RubyCrimson else JadeEmerald,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                }
-                Text(
-                    text = turnHeadline,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = WarmIvory,
-                    fontWeight = FontWeight.Bold
-                )
+                GameTurnStatusPill(uiState = uiState)
             }
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
         }
 
-        // Quick Toggles: Threat Warning, Sound, Board Theme
+        // Quick Toggles: Threat Warning, Zoom (2.5D only), Bot Undo (bot games only), Sound, Board Theme
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = onToggleThreatHighlights,
@@ -716,6 +925,56 @@ private fun GameHeaderBar(
                             uiState.showThreatHighlights -> JadeEmerald
                             else -> WarmIvoryMuted.copy(alpha = 0.45f)
                         }
+                    )
+                }
+            }
+
+            if (is25DBoard) {
+                val isZoomed = zoomScale > BoardZoomDefaults.MIN_ZOOM + 0.01f
+                IconButton(
+                    onClick = onToggleZoomPanel,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("header_zoom_toggle_button")
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ZoomIn,
+                            contentDescription = "تنظیم بزرگ‌نمایی صفحه",
+                            tint = if (isZoomPanelOpen || isZoomed) AntiqueGoldLight else WarmIvoryMuted,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = formattedZoom,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isZoomPanelOpen || isZoomed) AntiqueGoldLight else WarmIvoryMuted
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (uiState.isBotGame) {
+                val canUndo = uiState.canUndoLastPlayerMove &&
+                    !uiState.boardState.status.isGameOver &&
+                    uiState.boardState.previousState != null
+                IconButton(
+                    onClick = onUndo,
+                    enabled = canUndo,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("header_undo_last_move_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "بازگشت آخرین حرکت من",
+                        tint = if (canUndo) AntiqueGoldLight else WarmIvoryMuted.copy(alpha = 0.3f)
                     )
                 }
             }
@@ -982,73 +1241,278 @@ private fun PlayerHudBar(
 }
 
 @Composable
-private fun GameActionBar(
+private fun TopGameOverviewPanel(
     uiState: ChessUiState,
-    onUndo: () -> Unit,
-    onOfferDraw: () -> Unit,
-    onOpenChat: () -> Unit,
-    onFlipBoard: () -> Unit,
-    onResign: () -> Unit
+    topName: String,
+    topColor: PieceColor,
+    bottomName: String,
+    bottomColor: PieceColor,
+    materialBalance: Int,
+    miniBoardSize: Dp = 168.dp,
+    onMiniBoardClick: () -> Unit
 ) {
-    Surface(
-        color = WalnutSurface,
-        shape = RoundedCornerShape(18.dp),
+    val stackSpacing = 8.dp
+    val cardHeight = (miniBoardSize - stackSpacing) / 2f
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, WalnutOutline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .testTag("top_game_overview_panel"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+        // Enlarged live 2D mini-board overview (tapping toggles between 1.0x and 1.5x zoom)
+        MiniBoard2DPreview(
+            boardState = uiState.boardState,
+            palette = uiState.activeBoardPalette,
+            flipped = uiState.boardFlipped,
+            selectedSquare = uiState.selectedSquare,
+            onClick = onMiniBoardClick,
+            modifier = Modifier.size(miniBoardSize)
+        )
+
+        // Vertically stacked Bot & Player clock cards matching the mini-board height
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(stackSpacing)
         ) {
-            GameControlButton(
-                icon = Icons.AutoMirrored.Filled.Undo,
-                label = "بازگشت",
-                enabled = uiState.boardState.previousState != null && !uiState.waitingForOfferResponse,
-                testTag = "action_undo_button",
-                onClick = onUndo
+            CompactPlayerClockCard(
+                name = topName,
+                color = topColor,
+                isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
+                timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                showClock = uiState.timeControlSeconds > 0,
+                advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0),
+                cardHeight = cardHeight,
+                testTag = "top_opponent_clock_card",
+                modifier = Modifier.fillMaxWidth()
             )
 
-            GameControlButton(
-                icon = Icons.Default.Handshake,
-                label = "تساوی",
-                enabled = !uiState.waitingForOfferResponse,
-                testTag = "action_draw_button",
-                onClick = onOfferDraw
+            CompactPlayerClockCard(
+                name = bottomName,
+                color = bottomColor,
+                isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
+                timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                showClock = uiState.timeControlSeconds > 0,
+                advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0),
+                cardHeight = cardHeight,
+                testTag = "top_player_clock_card",
+                modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
 
-            GameControlButton(
-                icon = Icons.Default.ChatBubbleOutline,
-                label = "پیام",
-                enabled = !uiState.opponentDisconnected,
-                tint = JadeEmerald,
-                badgeCount = uiState.unreadChatCount,
-                testTag = "action_chat_button",
-                onClick = onOpenChat
+@Composable
+private fun CompactPlayerClockCard(
+    name: String,
+    color: PieceColor,
+    isActiveTurn: Boolean,
+    timeMs: Long,
+    showClock: Boolean,
+    advantage: Int,
+    cardHeight: Dp,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val isLowTime = showClock && timeMs in 1..29_999L
+    val isCompactCard = cardHeight < 70.dp
+    Surface(
+        color = if (isActiveTurn) WalnutContainer else WalnutSurface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .height(cardHeight)
+            .border(
+                width = if (isActiveTurn) 1.5.dp else 1.dp,
+                color = if (isActiveTurn) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(14.dp)
             )
+            .testTag(testTag)
+    ) {
+        if (isCompactCard) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (color == PieceColor.WHITE) Color(0xFFF3E2C5) else Color(0xFF1A1512))
+                        .border(
+                            width = 1.3.dp,
+                            color = if (isActiveTurn) AntiqueGold else WalnutOutline,
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ChessPieceIcon(
+                        piece = ChessPiece(PieceType.KING, color),
+                        size = 20.dp
+                    )
+                }
 
-            if (!uiState.isWifiGame) {
-                GameControlButton(
-                    icon = Icons.Default.ScreenRotationAlt,
-                    label = "چرخش",
-                    enabled = true,
-                    tint = AntiqueGoldLight,
-                    testTag = "action_flip_button",
-                    onClick = onFlipBoard
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = WarmIvory,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (advantage > 0) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "+$advantage",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = JadeEmerald
+                            )
+                        }
+                    }
+                }
+
+                if (showClock) {
+                    Surface(
+                        color = when {
+                            isLowTime -> RubyContainer
+                            isActiveTurn -> AntiqueGold
+                            else -> WalnutElevated
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.border(
+                            1.dp,
+                            if (isLowTime) RubyCrimson else Color.Transparent,
+                            RoundedCornerShape(10.dp)
+                        )
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = formatClock(timeMs),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = when {
+                                    isLowTime -> RubyCrimson
+                                    isActiveTurn -> OnGoldDark
+                                    else -> WarmIvoryMuted
+                                },
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (isActiveTurn) "نوبت" else "آماده",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isActiveTurn) AntiqueGoldLight else WarmIvoryMuted
+                    )
+                }
             }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(if (color == PieceColor.WHITE) Color(0xFFF3E2C5) else Color(0xFF1A1512))
+                            .border(
+                                width = 1.4.dp,
+                                color = if (isActiveTurn) AntiqueGold else WalnutOutline,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ChessPieceIcon(
+                            piece = ChessPiece(PieceType.KING, color),
+                            size = 20.dp
+                        )
+                    }
 
-            GameControlButton(
-                icon = Icons.Default.Flag,
-                label = "تسلیم",
-                enabled = true,
-                tint = RubyCrimson,
-                testTag = "action_resign_button",
-                onClick = onResign
-            )
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = WarmIvory,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    if (advantage > 0) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "+$advantage",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = JadeEmerald
+                            )
+                        }
+                    }
+                }
+
+                if (showClock) {
+                    Surface(
+                        color = when {
+                            isLowTime -> RubyContainer
+                            isActiveTurn -> AntiqueGold
+                            else -> WalnutElevated
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (isLowTime) RubyCrimson else Color.Transparent,
+                                RoundedCornerShape(10.dp)
+                            )
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = formatClock(timeMs),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                textAlign = TextAlign.Center,
+                                color = when {
+                                    isLowTime -> RubyCrimson
+                                    isActiveTurn -> OnGoldDark
+                                    else -> WarmIvoryMuted
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (isActiveTurn) "نوبت شما" else "آماده",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isActiveTurn) AntiqueGoldLight else WarmIvoryMuted
+                    )
+                }
+            }
         }
     }
 }

@@ -34,10 +34,25 @@ data class BoardPalette(
     val lastMoveLight: Color,
     val lastMoveDark: Color,
     val legalDot: Color,
-    val checkGlow: Color
+    val checkGlow: Color,
+    val isPerspective25D: Boolean = false
 )
 
 val BoardThemes = listOf(
+    BoardPalette(
+        id = "board_25d",
+        titleFa = "تخته ۲.۵ بعدی",
+        lightSquare = Color(0xFFDFBE8C),
+        darkSquare = Color(0xFF6B3E26),
+        frameOuter = Color(0xFF1F140D),
+        frameInner = Color(0xFF4B2E1A),
+        selectedHighlight = Color(0x992ECC71),
+        lastMoveLight = Color(0xFFE5C46D),
+        lastMoveDark = Color(0xFF9C7235),
+        legalDot = Color(0xCC2ECC71),
+        checkGlow = Color(0xCCE03838),
+        isPerspective25D = true
+    ),
     BoardPalette(
         id = "walnut",
         titleFa = "چوب گردو",

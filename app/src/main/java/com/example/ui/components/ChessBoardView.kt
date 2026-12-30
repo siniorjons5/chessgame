@@ -29,9 +29,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -69,12 +71,32 @@ fun ChessBoardView(
     threatenedSquares: Set<Square>,
     interactive: Boolean,
     onSquareClick: (Square) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    transparentOccludingPieces: Boolean = true
 ) {
+    if (palette.isPerspective25D) {
+        PerspectiveChessBoardView(
+            boardState = boardState,
+            palette = palette,
+            flipped = flipped,
+            selectedSquare = selectedSquare,
+            legalMoves = legalMoves,
+            threatenedSquares = threatenedSquares,
+            interactive = interactive,
+            onSquareClick = onSquareClick,
+            transparentOccludingPieces = transparentOccludingPieces,
+            modifier = modifier.aspectRatio(
+                Board25DConfig.BOARD_IMAGE_WIDTH / Board25DConfig.BOARD_IMAGE_HEIGHT
+            )
+        )
+        return
+    }
+
     val legalTargets = remember(legalMoves) { legalMoves.map { it.to }.toSet() }
     val lastMove = boardState.lastMove
     val pieceScale = LocalPieceAppearance.current.pieceScaleFactor
         .coerceIn(ChessPieceSets.MIN_PIECE_SCALE, ChessPieceSets.MAX_PIECE_SCALE)
+    val selectedMotion = rememberSelectedPieceMotion(selectedSquare)
 
     // Chessboard coordinates always follow international LTR file ordering (a..h)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -213,10 +235,33 @@ fun ChessBoardView(
 
                                     // Chess Piece
                                     if (piece != null) {
+                                        if (isSelected) {
+                                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                                drawSelectionMotionArcs(
+                                                    center = Offset(size.width * 0.5f, size.height * 0.45f),
+                                                    pieceWidth = size.width * 0.72f,
+                                                    pieceHeight = size.height * 0.76f,
+                                                    rotationDeg = 0f,
+                                                    alpha = selectedMotion.motionArcAlpha,
+                                                    color = Color(0xFFFFE082)
+                                                )
+                                            }
+                                        }
                                         ChessPieceIcon(
                                             piece = piece,
                                             size = squareSize * (0.86f * pieceScale).coerceIn(0.55f, 0.99f),
-                                            visualState = pieceVisualState
+                                            visualState = pieceVisualState,
+                                            modifier = if (isSelected) {
+                                                Modifier.graphicsLayer {
+                                                    transformOrigin = TransformOrigin(0.5f, 0.88f)
+                                                    rotationZ = selectedMotion.rotationDeg
+                                                    scaleX = selectedMotion.scaleX
+                                                    scaleY = selectedMotion.scaleY
+                                                    translationY = -size.height * selectedMotion.liftFraction * 0.7f
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
                                         )
                                     }
 

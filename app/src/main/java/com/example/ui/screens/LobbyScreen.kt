@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,7 +60,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -333,50 +336,73 @@ fun LobbyScreen(
                             color = WarmIvory
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            BoardThemes.forEachIndexed { idx, theme ->
-                                val selected = idx == uiState.boardThemeIndex
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (selected) WalnutContainer else WalnutElevated)
-                                        .border(
-                                            width = if (selected) 1.5.dp else 1.dp,
-                                            color = if (selected) AntiqueGold else WalnutOutline.copy(alpha = 0.5f),
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
-                                        .clickable { onSelectBoardTheme(idx) }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp)
-                                        .testTag("board_theme_$idx"),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                            BoardThemes.withIndex().chunked(2).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    // 2x2 mini chessboard swatch
-                                    Column(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .border(1.dp, theme.frameInner, RoundedCornerShape(6.dp))
-                                    ) {
-                                        Row(modifier = Modifier.weight(1f)) {
-                                            Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.lightSquare))
-                                            Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.darkSquare))
-                                        }
-                                        Row(modifier = Modifier.weight(1f)) {
-                                            Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.darkSquare))
-                                            Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.lightSquare))
+                                    rowItems.forEach { (idx, theme) ->
+                                        val selected = idx == uiState.boardThemeIndex
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(if (selected) WalnutContainer else WalnutElevated)
+                                                .border(
+                                                    width = if (selected) 1.5.dp else 1.dp,
+                                                    color = if (selected) AntiqueGold else WalnutOutline.copy(alpha = 0.5f),
+                                                    shape = RoundedCornerShape(14.dp)
+                                                )
+                                                .clickable { onSelectBoardTheme(idx) }
+                                                .padding(vertical = 10.dp, horizontal = 10.dp)
+                                                .testTag("board_theme_$idx"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (theme.isPerspective25D) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.chess_board_25d),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .border(1.dp, AntiqueGold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                                )
+                                            } else {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .border(1.dp, theme.frameInner, RoundedCornerShape(6.dp))
+                                                ) {
+                                                    Row(modifier = Modifier.weight(1f)) {
+                                                        Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.lightSquare))
+                                                        Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.darkSquare))
+                                                    }
+                                                    Row(modifier = Modifier.weight(1f)) {
+                                                        Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.darkSquare))
+                                                        Box(modifier = Modifier.weight(1f).fillMaxSize().background(theme.lightSquare))
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = theme.titleFa,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) AntiqueGoldLight else WarmIvoryMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = theme.titleFa,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) AntiqueGoldLight else WarmIvoryMuted,
-                                        maxLines = 1
-                                    )
+                                    if (rowItems.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }

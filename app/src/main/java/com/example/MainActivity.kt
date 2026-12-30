@@ -81,6 +81,7 @@ fun WifiChessApp(
                     onSelectBoardTheme = viewModel::selectBoardTheme,
                     onToggleSound = viewModel::toggleSound,
                     onToggleThreatHighlights = viewModel::toggleThreatHighlights,
+                    onToggleTransparentOccluding = viewModel::toggleTransparentOccludingPieces,
                     onBack = viewModel::navigateBackToLobby
                 )
 
@@ -141,6 +142,7 @@ fun WifiChessApp(
                     onUpdateBlackCustomColor = viewModel::updateBlackCustomColor,
                     onToggleSound = viewModel::toggleSound,
                     onToggleThreatHighlights = viewModel::toggleThreatHighlights,
+                    onToggleTransparentOccluding = viewModel::toggleTransparentOccludingPieces,
                     onRematch = viewModel::requestRematch,
                     onRespondOffer = viewModel::respondToIncomingOffer,
                     onSendChatMessage = viewModel::sendChatMessage,
