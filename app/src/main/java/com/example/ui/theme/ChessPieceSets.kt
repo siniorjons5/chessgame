@@ -59,103 +59,64 @@ data class ChessPieceSetDefinition(
     val id: String,
     val titleFa: String,
     val subtitleFa: String,
+    val defaultLightSwatchArgb: Long = 0xFFEAE0CCL,
+    val defaultDarkTintArgb: Long = 0xFF3E3024L,
     val isVectorClassic: Boolean = false,
     val previewPieces: List<PieceType> = listOf(PieceType.KING, PieceType.QUEEN, PieceType.KNIGHT, PieceType.PAWN)
 )
 
 object ChessPieceSets {
+    /** Sentinel ID kept so 2.5D boards use PieceSets25D and mini-board radar renders crisp vector glyphs. */
     const val CLASSIC_ID = "classic"
-    const val DEFAULT_WHITE_COLOR_COL = 3 // Gold
-    const val DEFAULT_BLACK_COLOR_COL = 4 // Purple
+    const val DEFAULT_PERSIAN_ID = "persian_turquoise"
+    const val DEFAULT_WHITE_COLOR_COL = 3
+    const val DEFAULT_BLACK_COLOR_COL = 4
     const val DEFAULT_PIECE_SCALE = 1.0f
     const val MIN_PIECE_SCALE = 0.70f
     const val MAX_PIECE_SCALE = 1.15f
 
     val allSets: List<ChessPieceSetDefinition> = listOf(
         ChessPieceSetDefinition(
-            id = CLASSIC_ID,
-            titleFa = "کلاسیک وکتور",
-            subtitleFa = "طراحی دوبعدی استاندارد",
-            isVectorClassic = true
+            id = "persian_turquoise",
+            titleFa = "فیروزه هخامنشی",
+            subtitleFa = "سنگ فیروزه با رگه‌های طلا",
+            defaultLightSwatchArgb = 0xFF5CA2A6L,
+            defaultDarkTintArgb = 0xFF174A4EL
         ),
         ChessPieceSetDefinition(
-            id = "heroic_lion",
-            titleFa = "شیر و شوالیه",
-            subtitleFa = "پادشاه شیر، جادوگر و سرباز",
-            previewPieces = listOf(PieceType.KING, PieceType.KNIGHT, PieceType.BISHOP, PieceType.PAWN)
+            id = "persian_limestone",
+            titleFa = "سنگ تخت‌جمشید",
+            subtitleFa = "سنگ آهک تراش‌خورده",
+            defaultLightSwatchArgb = 0xFFD9C7ADL,
+            defaultDarkTintArgb = 0xFF4A3828L
         ),
         ChessPieceSetDefinition(
-            id = "medieval",
-            titleFa = "سلطنتی قرون‌وسطا",
-            subtitleFa = "شخصیت‌های اشرافی و شوالیه"
+            id = "persian_terracotta",
+            titleFa = "سفال هخامنشی",
+            subtitleFa = "تراکوتای باستانی",
+            defaultLightSwatchArgb = 0xFFD28162L,
+            defaultDarkTintArgb = 0xFF5A271BL
         ),
         ChessPieceSetDefinition(
-            id = "gothic",
-            titleFa = "گوتیک تاریک",
-            subtitleFa = "فانتزی تاریک با رگه نوری"
+            id = "persian_ivory",
+            titleFa = "عاج سلطنتی",
+            subtitleFa = "تندیس عاج گرم",
+            defaultLightSwatchArgb = 0xFFE9DBC0L,
+            defaultDarkTintArgb = 0xFF3E3024L
         ),
         ChessPieceSetDefinition(
-            id = "cyberpunk",
-            titleFa = "سایبرپانک نئونی",
-            subtitleFa = "طراحی آینده‌نگر با خطوط نئون"
+            id = "persian_marble",
+            titleFa = "مرمر سفید",
+            subtitleFa = "سنگ مرمر رگه‌دار",
+            defaultLightSwatchArgb = 0xFFE4E6E8L,
+            defaultDarkTintArgb = 0xFF3A414AL
         ),
         ChessPieceSetDefinition(
-            id = "crystal",
-            titleFa = "کریستال درخشان",
-            subtitleFa = "مهره‌های بلوری چندوجهی"
-        ),
-        ChessPieceSetDefinition(
-            id = "clay",
-            titleFa = "خمیری فانتزی",
-            subtitleFa = "کاراکترهای نرم و خمیری سه‌بعدی"
-        ),
-        ChessPieceSetDefinition(
-            id = "metallic",
-            titleFa = "فلزی سلطنتی",
-            subtitleFa = "حکاکی طلاکاری‌شده براق"
-        ),
-        ChessPieceSetDefinition(
-            id = "jeweled_marble",
-            titleFa = "مرمر جواهرنشان",
-            subtitleFa = "سنگ مرمر با نگین‌های درخشان",
-            previewPieces = listOf(PieceType.KING, PieceType.KNIGHT, PieceType.BISHOP, PieceType.PAWN)
-        ),
-        ChessPieceSetDefinition(
-            id = "royal_cartoon",
-            titleFa = "پادشاهی فانتزی",
-            subtitleFa = "کاراکترهای کارتونی با خط دور"
-        ),
-        ChessPieceSetDefinition(
-            id = "stone",
-            titleFa = "مجسمه سنگی",
-            subtitleFa = "تندیس‌های تراش‌خورده سنگی"
-        ),
-        ChessPieceSetDefinition(
-            id = "carved_wood_hero",
-            titleFa = "چوب‌تراش قهرمانان",
-            subtitleFa = "مهره‌های چوبی با ردا و سپر",
-            previewPieces = listOf(PieceType.KING, PieceType.KNIGHT, PieceType.BISHOP, PieceType.PAWN)
-        ),
-        ChessPieceSetDefinition(
-            id = "wooden",
-            titleFa = "چوبی کلاسیک",
-            subtitleFa = "رگه‌های طبیعی چوب خراطی‌شده"
-        ),
-        ChessPieceSetDefinition(
-            id = "staunton_gloss",
-            titleFa = "استانتون براق",
-            subtitleFa = "کلاسیک تورنمنتی با پایه طلایی"
-        ),
-        ChessPieceSetDefinition(
-            id = "matte_staunton",
-            titleFa = "استانتون مات",
-            subtitleFa = "مدرن یکدست با سایه‌پردازی نرم",
-            previewPieces = listOf(PieceType.KING, PieceType.KNIGHT, PieceType.BISHOP, PieceType.PAWN)
-        ),
-        ChessPieceSetDefinition(
-            id = "comic",
-            titleFa = "کارتونی براق",
-            subtitleFa = "سبک فانتزی رنگارنگ و شاد"
+            id = "persian_vector",
+            titleFa = "وکتور هخامنشی",
+            subtitleFa = "طراحی مینیمال دوبعدی",
+            defaultLightSwatchArgb = 0xFFE3D1B2L,
+            defaultDarkTintArgb = 0xFF34312EL
         )
     )
 
@@ -164,11 +125,17 @@ object ChessPieceSets {
     }
 
     fun normalizeSetId(id: String): String {
-        return findById(id).id
+        if (id == CLASSIC_ID) return CLASSIC_ID
+        return allSets.firstOrNull { it.id == id }?.id ?: DEFAULT_PERSIAN_ID
     }
 
+    fun spriteAssetPath(setId: String, type: PieceType): String {
+        val safeId = allSets.firstOrNull { it.id == setId }?.id ?: DEFAULT_PERSIAN_ID
+        return "piece_sets/$safeId/${type.name.lowercase()}.webp"
+    }
+
+    @Suppress("UNUSED_PARAMETER")
     fun spriteAssetPath(setId: String, type: PieceType, colorCol: Int): String {
-        val safeCol = colorCol.coerceIn(0, 5)
-        return "piece_sets/$setId/${type.name.lowercase()}_$safeCol.webp"
+        return spriteAssetPath(setId, type)
     }
 }

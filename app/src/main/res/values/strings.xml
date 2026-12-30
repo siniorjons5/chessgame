@@ -83,7 +83,7 @@
     <string name="start_bot_vs_bot">شروع مسابقه دو ربات</string>
     <string name="settings_title">تنظیمات و کاراکتر مهره‌ها</string>
     <string name="piece_character_title">کاراکتر مهره‌های شطرنج</string>
-    <string name="piece_character_subtitle">انتخاب از بین ۱۵ مجموعه کاراکتر سه‌بعدی یا طرح کلاسیک</string>
+    <string name="piece_character_subtitle">۶ مجموعه هخامنشی با امکان انتخاب آزاد رنگ سفید و سیاه</string>
     <string name="white_team_color">رنگ مهره‌های سفید</string>
     <string name="black_team_color">رنگ مهره‌های سیاه</string>
     <string name="piece_size_title">اندازه مهره‌ها</string>

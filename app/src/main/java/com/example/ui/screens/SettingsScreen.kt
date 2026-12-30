@@ -101,6 +101,7 @@ import com.example.ui.theme.JadeEmerald
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnGoldDark
 import com.example.ui.theme.PieceAppearanceConfig
+import com.example.ui.theme.PieceSets25D
 import com.example.ui.theme.PieceTeamColor
 import com.example.ui.theme.WalnutContainer
 import com.example.ui.theme.WalnutElevated
@@ -368,7 +369,13 @@ fun LivePieceSetPreviewCard(
     palette: BoardPalette,
     appearance: PieceAppearanceConfig
 ) {
-    val activeSet = remember(appearance.setId) { ChessPieceSets.findById(appearance.setId) }
+    val activeSetTitle = remember(appearance.setId, appearance.pieceSet25DId) {
+        if (appearance.setId == ChessPieceSets.CLASSIC_ID) {
+            "۲.۵ بعدی (${PieceSets25D.findById(appearance.pieceSet25DId).titleFa})"
+        } else {
+            ChessPieceSets.findById(appearance.setId).titleFa
+        }
+    }
     val blackRow = listOf(PieceType.KING, PieceType.QUEEN, PieceType.BISHOP, PieceType.KNIGHT)
     val whiteRow = listOf(PieceType.ROOK, PieceType.QUEEN, PieceType.KING, PieceType.PAWN)
     val previewPieceSize = (48f * appearance.pieceScaleFactor
@@ -396,7 +403,7 @@ fun LivePieceSetPreviewCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "پیش‌نمایش زنده: ${activeSet.titleFa}",
+                        text = "پیش‌نمایش زنده: $activeSetTitle",
                         style = MaterialTheme.typography.titleSmall,
                         color = WarmIvory,
                         fontWeight = FontWeight.Bold
@@ -631,7 +638,7 @@ fun ChessPieceCharacterPickerSection(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 2-column grid of all 16 sets (Classic + 15 character packs)
+            // 2-column grid of the 6 Ancient Persian sets
             val rows = remember { ChessPieceSets.allSets.chunked(2) }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { pair ->
@@ -678,8 +685,17 @@ private fun TeamCustomColorPickerPanel(
         if (selectedSetId == ChessPieceSets.CLASSIC_ID) {
             if (team == PieceColor.WHITE) Color(0xFFF3E2C5) else Color(0xFF3A312B)
         } else {
+            val setDef = ChessPieceSets.findById(selectedSetId)
             val col = if (team == PieceColor.WHITE) whiteColorCol else blackColorCol
-            PieceTeamColor.fromColIndex(col).swatchColor
+            when {
+                team == PieceColor.WHITE && col == ChessPieceSets.DEFAULT_WHITE_COLOR_COL -> {
+                    Color(setDef.defaultLightSwatchArgb.toInt())
+                }
+                team == PieceColor.BLACK && col == ChessPieceSets.DEFAULT_BLACK_COLOR_COL -> {
+                    Color(setDef.defaultDarkTintArgb.toInt())
+                }
+                else -> PieceTeamColor.fromColIndex(col).swatchColor
+            }
         }
     }
 

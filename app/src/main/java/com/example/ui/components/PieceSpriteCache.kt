@@ -13,23 +13,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.example.chess.PieceType
 import com.example.ui.theme.ChessPieceSets
+import com.example.ui.theme.PieceTeamColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.pow
 
 object PieceSpriteCache {
-    // Up to 160 decoded 192x192 sprites (~22 MB max) for smooth Settings browsing and gameplay
-    private val cache = LruCache<String, ImageBitmap>(160)
+    // Up to 120 decoded/tinted 192x288 sprites for smooth Settings browsing and gameplay
+    private val cache = LruCache<String, ImageBitmap>(120)
 
     private fun cacheKey(setId: String, type: PieceType, colorCol: Int, customArgb: Long): String {
         return if (customArgb != 0L) {
             "$setId/${type.name.lowercase()}_argb_$customArgb"
         } else {
-            ChessPieceSets.spriteAssetPath(setId, type, colorCol)
+            "$setId/${type.name.lowercase()}_col_$colorCol"
         }
     }
 
@@ -56,19 +58,30 @@ object PieceSpriteCache {
         synchronized(cache) {
             cache.get(key)?.let { return it }
         }
-        // Use bright Gold column (col 3) as clean luminance base when custom-tinting
-        val sourceCol = if (customArgb != 0L) ChessPieceSets.DEFAULT_WHITE_COLOR_COL else colorCol
-        val assetPath = ChessPieceSets.spriteAssetPath(setId, type, sourceCol)
+        val assetPath = ChessPieceSets.spriteAssetPath(setId, type)
         val decoded = runCatching {
             context.assets.open(assetPath).use { stream ->
                 BitmapFactory.decodeStream(stream)
             }
         }.getOrNull() ?: return null
 
-        val finalBitmap = if (customArgb != 0L) {
-            recolorBitmap(decoded, customArgb.toInt()).asImageBitmap()
-        } else {
-            decoded.asImageBitmap()
+        val finalBitmap = when {
+            customArgb != 0L -> {
+                recolorBitmap(decoded, customArgb.toInt()).asImageBitmap()
+            }
+            colorCol == ChessPieceSets.DEFAULT_WHITE_COLOR_COL -> {
+                // Preserve untouched artist-original carved stone/marble/turquoise texture
+                decoded.asImageBitmap()
+            }
+            colorCol == ChessPieceSets.DEFAULT_BLACK_COLOR_COL -> {
+                // Museum-contrast dark stone tint tailored to each Persian set
+                val darkTint = ChessPieceSets.findById(setId).defaultDarkTintArgb.toInt()
+                recolorBitmap(decoded, darkTint).asImageBitmap()
+            }
+            else -> {
+                val swatchArgb = PieceTeamColor.fromColIndex(colorCol).swatchColor.toArgb()
+                recolorBitmap(decoded, swatchArgb).asImageBitmap()
+            }
         }
 
         synchronized(cache) {

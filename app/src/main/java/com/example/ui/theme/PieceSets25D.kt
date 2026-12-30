@@ -21,7 +21,7 @@ data class PieceSet25DDefinition(
  * Registry for the 4 uploaded 2.5D chess piece sets and their 4-frame selection animation sheets.
  * Assets live under `app/src/main/assets/piece_sets_25d/<id>/`.
  *
- * Kept separate from [ChessPieceSets] so the 16 classic/2D sprite packs remain unchanged.
+ * Kept separate from [ChessPieceSets] so the 6 Ancient Persian 2D sets remain independent.
  */
 object PieceSets25D {
     const val ID_MEDIEVAL = "medieval_25d"
