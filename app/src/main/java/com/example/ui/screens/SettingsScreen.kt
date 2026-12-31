@@ -557,7 +557,7 @@ fun PieceSizeSelectorCard(
                 val presets = listOf(
                     "کوچک" to 0.78f,
                     "استاندارد" to 1.00f,
-                    "بزرگ" to 1.13f
+                    "بزرگ" to 1.30f
                 )
                 presets.forEach { (label, value) ->
                     val isNear = kotlin.math.abs(clamped - value) < 0.03f

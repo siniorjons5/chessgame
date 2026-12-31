@@ -61,6 +61,7 @@ data class ChessPieceSetDefinition(
     val subtitleFa: String,
     val defaultLightSwatchArgb: Long = 0xFFEAE0CCL,
     val defaultDarkTintArgb: Long = 0xFF3E3024L,
+    val brokenSourceSetId: String = id,
     val isVectorClassic: Boolean = false,
     val previewPieces: List<PieceType> = listOf(PieceType.KING, PieceType.QUEEN, PieceType.KNIGHT, PieceType.PAWN)
 )
@@ -73,7 +74,7 @@ object ChessPieceSets {
     const val DEFAULT_BLACK_COLOR_COL = 4
     const val DEFAULT_PIECE_SCALE = 1.0f
     const val MIN_PIECE_SCALE = 0.70f
-    const val MAX_PIECE_SCALE = 1.15f
+    const val MAX_PIECE_SCALE = 1.35f
 
     val allSets: List<ChessPieceSetDefinition> = listOf(
         ChessPieceSetDefinition(
@@ -81,42 +82,75 @@ object ChessPieceSets {
             titleFa = "فیروزه هخامنشی",
             subtitleFa = "سنگ فیروزه با رگه‌های طلا",
             defaultLightSwatchArgb = 0xFF5CA2A6L,
-            defaultDarkTintArgb = 0xFF174A4EL
+            defaultDarkTintArgb = 0xFF216268L,
+            brokenSourceSetId = "persian_limestone"
         ),
         ChessPieceSetDefinition(
             id = "persian_limestone",
             titleFa = "سنگ تخت‌جمشید",
             subtitleFa = "سنگ آهک تراش‌خورده",
             defaultLightSwatchArgb = 0xFFD9C7ADL,
-            defaultDarkTintArgb = 0xFF4A3828L
+            defaultDarkTintArgb = 0xFF6B523CL
         ),
         ChessPieceSetDefinition(
             id = "persian_terracotta",
             titleFa = "سفال هخامنشی",
             subtitleFa = "تراکوتای باستانی",
             defaultLightSwatchArgb = 0xFFD28162L,
-            defaultDarkTintArgb = 0xFF5A271BL
+            defaultDarkTintArgb = 0xFF7A3526L,
+            brokenSourceSetId = "persian_limestone"
         ),
         ChessPieceSetDefinition(
             id = "persian_ivory",
             titleFa = "عاج سلطنتی",
             subtitleFa = "تندیس عاج گرم",
             defaultLightSwatchArgb = 0xFFE9DBC0L,
-            defaultDarkTintArgb = 0xFF3E3024L
+            defaultDarkTintArgb = 0xFF5A4535L,
+            brokenSourceSetId = "persian_limestone"
         ),
         ChessPieceSetDefinition(
             id = "persian_marble",
             titleFa = "مرمر سفید",
             subtitleFa = "سنگ مرمر رگه‌دار",
             defaultLightSwatchArgb = 0xFFE4E6E8L,
-            defaultDarkTintArgb = 0xFF3A414AL
+            defaultDarkTintArgb = 0xFF4F5966L,
+            brokenSourceSetId = "persian_limestone"
         ),
         ChessPieceSetDefinition(
             id = "persian_vector",
             titleFa = "وکتور هخامنشی",
             subtitleFa = "طراحی مینیمال دوبعدی",
             defaultLightSwatchArgb = 0xFFE3D1B2L,
-            defaultDarkTintArgb = 0xFF34312EL
+            defaultDarkTintArgb = 0xFF4B4743L,
+            brokenSourceSetId = "persian_limestone"
+        ),
+        ChessPieceSetDefinition(
+            id = "viking",
+            titleFa = "اسطوره وایکینگ",
+            subtitleFa = "جنگجویان شمالی با خط رونی",
+            defaultLightSwatchArgb = 0xFFD4C9B6L,
+            defaultDarkTintArgb = 0xFF4F5660L
+        ),
+        ChessPieceSetDefinition(
+            id = "elven",
+            titleFa = "الف‌های جنگل",
+            subtitleFa = "تندیس‌های افسانه‌ای طبیعت",
+            defaultLightSwatchArgb = 0xFFD8D4C4L,
+            defaultDarkTintArgb = 0xFF3E5547L
+        ),
+        ChessPieceSetDefinition(
+            id = "egyptian",
+            titleFa = "مصر باستان",
+            subtitleFa = "فرعون، آنوبیس و ابلیسک",
+            defaultLightSwatchArgb = 0xFFDCD6C4L,
+            defaultDarkTintArgb = 0xFF54473AL
+        ),
+        ChessPieceSetDefinition(
+            id = "sultanate",
+            titleFa = "سلاطین شرق",
+            subtitleFa = "عمامه سلطنتی و دژ باستانی",
+            defaultLightSwatchArgb = 0xFFD9C7A7L,
+            defaultDarkTintArgb = 0xFF5B4332L
         )
     )
 
@@ -132,6 +166,11 @@ object ChessPieceSets {
     fun spriteAssetPath(setId: String, type: PieceType): String {
         val safeId = allSets.firstOrNull { it.id == setId }?.id ?: DEFAULT_PERSIAN_ID
         return "piece_sets/$safeId/${type.name.lowercase()}.webp"
+    }
+
+    fun brokenSpriteAssetPath(setId: String, type: PieceType): String {
+        val setDef = allSets.firstOrNull { it.id == setId } ?: findById(DEFAULT_PERSIAN_ID)
+        return "piece_sets/${setDef.brokenSourceSetId}/${type.name.lowercase()}_broken.webp"
     }
 
     @Suppress("UNUSED_PARAMETER")

@@ -13,12 +13,21 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chess.BoardState
 import com.example.chess.ChessMove
+import com.example.chess.ChessPiece
+import com.example.chess.GameStatus
+import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.BoardPalette
@@ -98,6 +110,35 @@ fun ChessBoardView(
     val pieceScale = LocalPieceAppearance.current.pieceScaleFactor
         .coerceIn(ChessPieceSets.MIN_PIECE_SCALE, ChessPieceSets.MAX_PIECE_SCALE)
     val selectedMotion = rememberSelectedPieceMotion(selectedSquare)
+    val defeatedKingColor = (boardState.status as? GameStatus.Checkmate)?.winner?.opposite
+
+    var prevHistorySize by remember { mutableIntStateOf(boardState.history.size) }
+    var shatterPiece by remember { mutableStateOf<ChessPiece?>(null) }
+    var shatterSquare by remember { mutableStateOf<Square?>(null) }
+    val shatterProgress = remember { Animatable(1f) }
+
+    LaunchedEffect(boardState.history.size) {
+        val currentSize = boardState.history.size
+        val lastRecord = boardState.history.lastOrNull()
+        if (currentSize > prevHistorySize && lastRecord?.capturedPiece != null) {
+            val capturedSq = if (lastRecord.move.isEnPassant) {
+                Square(lastRecord.move.from.row, lastRecord.move.to.col)
+            } else {
+                lastRecord.move.to
+            }
+            shatterPiece = lastRecord.capturedPiece
+            shatterSquare = capturedSq
+            shatterProgress.snapTo(0f)
+            shatterProgress.animateTo(1f, animationSpec = tween(durationMillis = 480))
+            shatterPiece = null
+            shatterSquare = null
+        } else if (currentSize < prevHistorySize) {
+            shatterPiece = null
+            shatterSquare = null
+            shatterProgress.snapTo(1f)
+        }
+        prevHistorySize = currentSize
+    }
 
     // Chessboard coordinates always follow international LTR file ordering (a..h)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -109,7 +150,6 @@ fun ChessBoardView(
                 .background(palette.frameOuter)
                 .border(1.5.dp, AntiqueGold.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
                 .padding(6.dp)
-                .clip(RoundedCornerShape(8.dp))
                 .border(1.dp, palette.frameInner, RoundedCornerShape(8.dp))
                 .testTag("chess_board")
         ) {
@@ -234,56 +274,14 @@ fun ChessBoardView(
                                         )
                                     }
 
-                                    // Chess Piece
-                                    if (piece != null) {
-                                        if (isSelected) {
-                                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                                drawSelectionMotionArcs(
-                                                    center = Offset(size.width * 0.5f, size.height * 0.45f),
-                                                    pieceWidth = size.width * 0.72f,
-                                                    pieceHeight = size.height * 0.76f,
-                                                    rotationDeg = 0f,
-                                                    alpha = selectedMotion.motionArcAlpha,
-                                                    color = Color(0xFFFFE082)
-                                                )
-                                            }
-                                        }
-                                        ChessPieceIcon(
-                                            piece = piece,
-                                            size = squareSize * (0.86f * pieceScale).coerceIn(0.55f, 0.99f),
-                                            visualState = pieceVisualState,
-                                            modifier = if (isSelected) {
-                                                Modifier.graphicsLayer {
-                                                    transformOrigin = TransformOrigin(0.5f, 0.88f)
-                                                    rotationZ = selectedMotion.rotationDeg
-                                                    scaleX = selectedMotion.scaleX
-                                                    scaleY = selectedMotion.scaleY
-                                                    translationY = -size.height * selectedMotion.liftFraction * 0.7f
-                                                }
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                    }
-
-                                    // Legal Move Indicator
-                                    if (isLegalTarget) {
+                                    // Legal Move Dot for empty squares (capture rings render over pieces below)
+                                    if (isLegalTarget && piece == null) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
-                                            val center = Offset(size.width / 2f, size.height / 2f)
-                                            if (piece != null) {
-                                                drawCircle(
-                                                    color = SelectedGreenBorder.copy(alpha = 0.85f),
-                                                    radius = size.minDimension * 0.44f,
-                                                    center = center,
-                                                    style = Stroke(width = size.minDimension * 0.095f)
-                                                )
-                                            } else {
-                                                drawCircle(
-                                                    color = SelectedGreenBorder.copy(alpha = 0.82f),
-                                                    radius = size.minDimension * 0.165f,
-                                                    center = center
-                                                )
-                                            }
+                                            drawCircle(
+                                                color = SelectedGreenBorder.copy(alpha = 0.84f),
+                                                radius = size.minDimension * 0.165f,
+                                                center = Offset(size.width / 2f, size.height / 2f)
+                                            )
                                         }
                                     }
                                 }
@@ -292,7 +290,7 @@ fun ChessBoardView(
                     }
                 }
 
-                // Last Move Path Arrow Overlay (non-interactive Canvas drawn cleanly over squares)
+                // Last Move Path Arrow Overlay (drawn cleanly under tall piece silhouettes)
                 if (lastMove != null) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawLastMovePath(
@@ -300,6 +298,208 @@ fun ChessBoardView(
                             flipped = flipped
                         )
                     }
+                }
+
+                // Dedicated non-clipping 2D Piece Layer in top-to-bottom painter's order
+                // Allows Persian statues to fill squares boldly and rise gracefully at higher scale values.
+                val pieceLayerBaseYOffset = 0.94f
+                for (visualRow in 0..7) {
+                    val boardRow = if (flipped) 7 - visualRow else visualRow
+                    for (visualCol in 0..7) {
+                        val boardCol = if (flipped) 7 - visualCol else visualCol
+                        val square = Square(boardRow, boardCol)
+                        val piece = boardState.pieceAt(square) ?: continue
+                        val isSelected = selectedSquare == square
+                        val isLegalCapture = square in legalTargets
+                        val isKingCheck = boardState.kingInCheckSquare == square
+                        val isThreatened = square in threatenedSquares && !isSelected
+                        val pieceVisualState = when {
+                            isSelected -> PieceVisualState.SELECTED_GREEN
+                            isKingCheck || isThreatened -> PieceVisualState.THREATENED_RED
+                            else -> PieceVisualState.NORMAL
+                        }
+                        val pieceHeightFraction = when (piece.type) {
+                            PieceType.KING -> 1.00f
+                            PieceType.QUEEN -> 0.96f
+                            PieceType.BISHOP -> 0.92f
+                            PieceType.KNIGHT -> 0.89f
+                            PieceType.ROOK -> 0.86f
+                            PieceType.PAWN -> 0.80f
+                        }
+                        val isVectorClassic = LocalPieceAppearance.current.setId == ChessPieceSets.CLASSIC_ID
+                        val boxSize = if (isVectorClassic) {
+                            squareSize * (0.86f * pieceScale).coerceIn(0.55f, 1.04f)
+                        } else {
+                            squareSize * (0.98f * pieceScale * pieceHeightFraction).coerceIn(0.56f, 1.38f)
+                        }
+                        val centerX = squareSize * (visualCol + 0.5f)
+                        val baseY = squareSize * (visualRow + pieceLayerBaseYOffset)
+
+                        if (isSelected) {
+                            Canvas(
+                                modifier = Modifier
+                                    .offset(
+                                        x = squareSize * visualCol,
+                                        y = squareSize * visualRow
+                                    )
+                                    .requiredSize(squareSize)
+                            ) {
+                                drawSelectionMotionArcs(
+                                    center = Offset(size.width * 0.5f, size.height * 0.42f),
+                                    pieceWidth = size.width * 0.78f,
+                                    pieceHeight = size.height * 0.82f,
+                                    rotationDeg = 0f,
+                                    alpha = selectedMotion.motionArcAlpha,
+                                    color = Color(0xFFFFE082)
+                                )
+                            }
+                        }
+
+                        // Grounded pedestal shadow under each piece
+                        if (!isVectorClassic) {
+                            Canvas(
+                                modifier = Modifier
+                                    .offset(
+                                        x = centerX - squareSize * 0.30f,
+                                        y = baseY - squareSize * 0.11f
+                                    )
+                                    .requiredSize(
+                                        width = squareSize * 0.60f,
+                                        height = squareSize * 0.16f
+                                    )
+                            ) {
+                                drawOval(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0x52000000),
+                                            Color(0x1E000000),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(size.width / 2f, size.height / 2f),
+                                        radius = size.width * 0.5f
+                                    )
+                                )
+                            }
+                        }
+
+                        val isDefeatedKing = piece.type == PieceType.KING && piece.color == defeatedKingColor
+
+                        ChessPieceIcon(
+                            piece = piece,
+                            size = boxSize,
+                            visualState = pieceVisualState,
+                            broken = isDefeatedKing,
+                            modifier = Modifier
+                                .offset(
+                                    x = centerX - boxSize / 2f,
+                                    y = if (isVectorClassic) {
+                                        squareSize * (visualRow + 0.5f) - boxSize / 2f
+                                    } else {
+                                        baseY - boxSize
+                                    }
+                                )
+                                .requiredSize(boxSize)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.graphicsLayer {
+                                            transformOrigin = TransformOrigin(0.5f, 0.90f)
+                                            rotationZ = selectedMotion.rotationDeg
+                                            scaleX = selectedMotion.scaleX
+                                            scaleY = selectedMotion.scaleY
+                                            translationY = -size.height * selectedMotion.liftFraction * 0.6f
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        )
+
+                        // Capture ring drawn cleanly around occupied legal targets
+                        if (isLegalCapture) {
+                            Canvas(
+                                modifier = Modifier
+                                    .offset(
+                                        x = squareSize * visualCol,
+                                        y = squareSize * visualRow
+                                    )
+                                    .requiredSize(squareSize)
+                            ) {
+                                drawCircle(
+                                    color = SelectedGreenBorder.copy(alpha = 0.88f),
+                                    radius = size.minDimension * 0.44f,
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    style = Stroke(width = size.minDimension * 0.095f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Shattered capture crumble animation overlay
+                val activeShatterPiece = shatterPiece
+                val activeShatterSquare = shatterSquare
+                val t = shatterProgress.value
+                if (activeShatterPiece != null && activeShatterSquare != null && t < 1f) {
+                    val vRow = if (flipped) 7 - activeShatterSquare.row else activeShatterSquare.row
+                    val vCol = if (flipped) 7 - activeShatterSquare.col else activeShatterSquare.col
+                    val isVectorClassic = LocalPieceAppearance.current.setId == ChessPieceSets.CLASSIC_ID
+                    val capHeightFraction = when (activeShatterPiece.type) {
+                        PieceType.KING -> 1.00f
+                        PieceType.QUEEN -> 0.96f
+                        PieceType.BISHOP -> 0.92f
+                        PieceType.KNIGHT -> 0.89f
+                        PieceType.ROOK -> 0.86f
+                        PieceType.PAWN -> 0.80f
+                    }
+                    val shatterBoxSize = if (isVectorClassic) {
+                        squareSize * (0.86f * pieceScale).coerceIn(0.55f, 1.04f)
+                    } else {
+                        squareSize * (0.98f * pieceScale * capHeightFraction).coerceIn(0.56f, 1.38f)
+                    }
+                    val cx = squareSize * (vCol + 0.5f)
+                    val baseY = squareSize * (vRow + pieceLayerBaseYOffset)
+                    val fadeAlpha = (1f - t * t).coerceIn(0f, 1f)
+
+                    Canvas(
+                        modifier = Modifier
+                            .offset(
+                                x = squareSize * vCol,
+                                y = squareSize * vRow
+                            )
+                            .requiredSize(squareSize)
+                    ) {
+                        val ringRadius = size.minDimension * (0.22f + 0.34f * t)
+                        drawCircle(
+                            color = AntiqueGold.copy(alpha = fadeAlpha * 0.65f),
+                            radius = ringRadius,
+                            center = Offset(size.width / 2f, size.height * 0.55f),
+                            style = Stroke(width = size.minDimension * 0.06f * (1f - t * 0.6f))
+                        )
+                    }
+
+                    ChessPieceIcon(
+                        piece = activeShatterPiece,
+                        size = shatterBoxSize,
+                        broken = true,
+                        modifier = Modifier
+                            .offset(
+                                x = cx - shatterBoxSize / 2f,
+                                y = if (isVectorClassic) {
+                                    squareSize * (vRow + 0.5f) - shatterBoxSize / 2f
+                                } else {
+                                    baseY - shatterBoxSize
+                                }
+                            )
+                            .requiredSize(shatterBoxSize)
+                            .graphicsLayer {
+                                alpha = fadeAlpha
+                                transformOrigin = TransformOrigin(0.5f, 0.92f)
+                                scaleX = 1f + 0.08f * (1f - t)
+                                scaleY = 1f - 0.14f * t
+                                translationY = size.height * 0.12f * t
+                                rotationZ = if (vCol % 2 == 0) -8f * t else 8f * t
+                            }
+                    )
                 }
             }
         }

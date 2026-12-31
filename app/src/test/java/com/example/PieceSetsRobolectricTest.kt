@@ -22,9 +22,9 @@ import android.graphics.Color as AndroidColor
 class PieceSetsRobolectricTest {
 
     @Test
-    fun allSixPersianSetsAreRegisteredAndLoadWithDefaultContrast() {
+    fun allTenSetsAreRegisteredAndLoadIntactAndBrokenWithDefaultContrast() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals(6, ChessPieceSets.allSets.size)
+        assertEquals(10, ChessPieceSets.allSets.size)
 
         // Legacy deleted 2D IDs normalize cleanly to DEFAULT_PERSIAN_ID, while CLASSIC_ID sentinel is preserved for 2.5D mode
         assertEquals(ChessPieceSets.CLASSIC_ID, ChessPieceSets.normalizeSetId(ChessPieceSets.CLASSIC_ID))
@@ -32,39 +32,47 @@ class PieceSetsRobolectricTest {
 
         for (setDef in ChessPieceSets.allSets) {
             for (pieceType in PieceType.entries) {
-                val assetPath = ChessPieceSets.spriteAssetPath(setDef.id, pieceType)
-                context.assets.open(assetPath).use { stream ->
-                    val header = ByteArray(12)
-                    val read = stream.read(header)
-                    assertTrue("Empty or truncated asset: $assetPath", read == 12)
-                    assertEquals("R", header[0].toInt().toChar().toString())
-                    assertEquals("I", header[1].toInt().toChar().toString())
-                    assertEquals("F", header[2].toInt().toChar().toString())
-                    assertEquals("F", header[3].toInt().toChar().toString())
-                    assertEquals("W", header[8].toInt().toChar().toString())
-                    assertEquals("E", header[9].toInt().toChar().toString())
-                    assertEquals("B", header[10].toInt().toChar().toString())
-                    assertEquals("P", header[11].toInt().toChar().toString())
-                }
-                val whiteBitmap = PieceSpriteCache.loadSync(
-                    context,
-                    setDef.id,
-                    pieceType,
-                    ChessPieceSets.DEFAULT_WHITE_COLOR_COL
-                )
-                assertNotNull("Failed to decode default light bitmap for $assetPath", whiteBitmap)
-                assertTrue(whiteBitmap!!.width > 0)
-                assertTrue(whiteBitmap.height > 0)
+                for (broken in listOf(false, true)) {
+                    val assetPath = if (broken) {
+                        ChessPieceSets.brokenSpriteAssetPath(setDef.id, pieceType)
+                    } else {
+                        ChessPieceSets.spriteAssetPath(setDef.id, pieceType)
+                    }
+                    context.assets.open(assetPath).use { stream ->
+                        val header = ByteArray(12)
+                        val read = stream.read(header)
+                        assertTrue("Empty or truncated asset: $assetPath", read == 12)
+                        assertEquals("R", header[0].toInt().toChar().toString())
+                        assertEquals("I", header[1].toInt().toChar().toString())
+                        assertEquals("F", header[2].toInt().toChar().toString())
+                        assertEquals("F", header[3].toInt().toChar().toString())
+                        assertEquals("W", header[8].toInt().toChar().toString())
+                        assertEquals("E", header[9].toInt().toChar().toString())
+                        assertEquals("B", header[10].toInt().toChar().toString())
+                        assertEquals("P", header[11].toInt().toChar().toString())
+                    }
+                    val whiteBitmap = PieceSpriteCache.loadSync(
+                        context = context,
+                        setId = setDef.id,
+                        type = pieceType,
+                        colorCol = ChessPieceSets.DEFAULT_WHITE_COLOR_COL,
+                        broken = broken
+                    )
+                    assertNotNull("Failed to decode default light bitmap for $assetPath (broken=$broken)", whiteBitmap)
+                    assertTrue(whiteBitmap!!.width > 0)
+                    assertTrue(whiteBitmap.height > 0)
 
-                val blackBitmap = PieceSpriteCache.loadSync(
-                    context,
-                    setDef.id,
-                    pieceType,
-                    ChessPieceSets.DEFAULT_BLACK_COLOR_COL
-                )
-                assertNotNull("Failed to decode default dark bitmap for $assetPath", blackBitmap)
-                assertEquals(whiteBitmap.width, blackBitmap!!.width)
-                assertEquals(whiteBitmap.height, blackBitmap.height)
+                    val blackBitmap = PieceSpriteCache.loadSync(
+                        context = context,
+                        setId = setDef.id,
+                        type = pieceType,
+                        colorCol = ChessPieceSets.DEFAULT_BLACK_COLOR_COL,
+                        broken = broken
+                    )
+                    assertNotNull("Failed to decode default dark bitmap for $assetPath (broken=$broken)", blackBitmap)
+                    assertEquals(whiteBitmap.width, blackBitmap!!.width)
+                    assertEquals(whiteBitmap.height, blackBitmap.height)
+                }
             }
         }
     }
@@ -112,5 +120,16 @@ class PieceSetsRobolectricTest {
             "Expected blue/cyan channel to dominate red after cyan recolor",
             AndroidColor.blue(midPx) > AndroidColor.red(midPx) + 80
         )
+
+        // Verify transparent margin trimming removes wasted border space while preserving padding
+        val padded = Bitmap.createBitmap(100, 120, Bitmap.Config.ARGB_8888)
+        for (y in 40 until 90) {
+            for (x in 35 until 65) {
+                padded.setPixel(x, y, AndroidColor.rgb(200, 180, 150))
+            }
+        }
+        val trimmed = PieceSpriteCache.trimTransparentBounds(padded, paddingPx = 2)
+        assertEquals(34, trimmed.width)
+        assertEquals(54, trimmed.height)
     }
 }

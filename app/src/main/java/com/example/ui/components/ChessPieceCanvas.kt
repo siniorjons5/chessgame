@@ -46,7 +46,9 @@ fun ChessPieceIcon(
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
     visualState: PieceVisualState = PieceVisualState.NORMAL,
-    appearanceOverride: PieceAppearanceConfig? = null
+    appearanceOverride: PieceAppearanceConfig? = null,
+    fillBounds: Boolean = false,
+    broken: Boolean = false
 ) {
     val pieceLabel = "${pieceColorFa(piece.color)} ${pieceTypeFa(piece.type)}"
     val appearance = appearanceOverride ?: LocalPieceAppearance.current
@@ -58,10 +60,17 @@ fun ChessPieceIcon(
             setId = appearance.setId,
             type = piece.type,
             colorCol = appearance.colorColumnFor(piece.color),
-            customArgb = customArgb
+            customArgb = customArgb,
+            broken = broken
         )
     } else {
         null
+    }
+
+    val sizedModifier = if (fillBounds) {
+        modifier.fillMaxSize()
+    } else {
+        modifier.size(size)
     }
 
     if (spriteBitmap != null) {
@@ -72,8 +81,7 @@ fun ChessPieceIcon(
         }
         val stateScale = if (visualState == PieceVisualState.SELECTED_GREEN) 1.07f else 1f
         Box(
-            modifier = modifier
-                .size(size)
+            modifier = sizedModifier
                 .semantics { contentDescription = pieceLabel }
         ) {
             Image(
@@ -89,8 +97,7 @@ fun ChessPieceIcon(
         }
     } else {
         Canvas(
-            modifier = modifier
-                .size(size)
+            modifier = sizedModifier
                 .semantics { contentDescription = pieceLabel }
         ) {
             drawChessPiece(piece, visualState, customColor)

@@ -102,7 +102,7 @@ fun PerspectiveChessBoardView(
     val lastMove = boardState.lastMove
     val appearance = LocalPieceAppearance.current
     val userPieceScale = appearance.pieceScaleFactor
-        .coerceIn(ChessPieceSets.MIN_PIECE_SCALE, ChessPieceSets.MAX_PIECE_SCALE)
+        .coerceIn(ChessPieceSets.MIN_PIECE_SCALE, 1.18f)
     val active25DSetId = PieceSets25D.normalizeId(appearance.pieceSet25DId)
     val active25DSetDef = remember(active25DSetId) { PieceSets25D.findById(active25DSetId) }
     val useStone25D = Board25DConfig.useStone25DPiecesByDefault &&

@@ -1,13 +1,17 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,8 +76,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -93,7 +96,6 @@ import com.example.R
 import com.example.bot.arena.ArenaBotConfig
 import com.example.chess.ChessPiece
 import com.example.chess.GameStatus
-import com.example.chess.MoveRecord
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
@@ -226,6 +228,46 @@ fun GameScreen(
 
     val materialBalance = uiState.boardState.materialBalance()
     val threatenedSquares = uiState.threatenedSquares
+    val showcaseState = remember(
+        uiState.selectedSquare,
+        uiState.boardState,
+        uiState.isBotGame,
+        uiState.isWifiGame,
+        uiState.localPlayerColor
+    ) {
+        val selPiece = uiState.selectedSquare?.let { uiState.boardState.pieceAt(it) }
+        if (selPiece != null) {
+            ShowcasePieceState(
+                piece = selPiece,
+                badgeLabel = "انتخاب شما",
+                isOpponentMove = false
+            )
+        } else {
+            val lastMove = uiState.boardState.lastMove
+            val movedPiece = lastMove?.let { uiState.boardState.pieceAt(it.to) }
+            if (movedPiece != null) {
+                val isOpponent = (uiState.isBotGame || uiState.isWifiGame) &&
+                    movedPiece.color != uiState.localPlayerColor
+                val label = when {
+                    uiState.isBotGame && isOpponent -> "حرکت ربات"
+                    uiState.isWifiGame && isOpponent -> "حرکت حریف"
+                    else -> "حرکت آخر"
+                }
+                ShowcasePieceState(
+                    piece = movedPiece,
+                    badgeLabel = label,
+                    isOpponentMove = isOpponent
+                )
+            } else {
+                ShowcasePieceState(
+                    piece = null,
+                    badgeLabel = null,
+                    isOpponentMove = false
+                )
+            }
+        }
+    }
+    val hasCriticalAlert = uiState.boardState.status is GameStatus.Check || uiState.opponentDisconnected
 
     Box(
         modifier = Modifier
@@ -312,10 +354,12 @@ fun GameScreen(
 
                         if (is25DBoard) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                GameTurnStatusPill(
-                                    uiState = uiState,
-                                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                                )
+                                if (hasCriticalAlert) {
+                                    GameTurnStatusPill(
+                                        uiState = uiState,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    )
+                                }
                                 TopGameOverviewPanel(
                                     uiState = uiState,
                                     topName = topName,
@@ -333,30 +377,32 @@ fun GameScreen(
                                     }
                                 )
                                 if (uiState.isBotVsBotGame) {
-                                    StatusAndHistoryStrip(uiState = uiState)
+                                    BotVsBotTelemetryStrip(uiState = uiState)
                                 }
                             }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                PlayerHudBar(
-                                    name = topName,
-                                    color = topColor,
-                                    isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
-                                    timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                                    showClock = uiState.timeControlSeconds > 0,
-                                    capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                                    advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                                if (hasCriticalAlert) {
+                                    GameTurnStatusPill(
+                                        uiState = uiState,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    )
+                                }
+                                Top2DGameOverviewPanel(
+                                    uiState = uiState,
+                                    topName = topName,
+                                    topColor = topColor,
+                                    bottomName = bottomName,
+                                    bottomColor = bottomColor,
+                                    showcaseState = showcaseState,
+                                    materialBalance = materialBalance,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(228.dp)
                                 )
-                                StatusAndHistoryStrip(uiState = uiState)
-                                PlayerHudBar(
-                                    name = bottomName,
-                                    color = bottomColor,
-                                    isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
-                                    timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                                    showClock = uiState.timeControlSeconds > 0,
-                                    capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                                    advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
-                                )
+                                if (uiState.isBotVsBotGame) {
+                                    BotVsBotTelemetryStrip(uiState = uiState)
+                                }
                             }
                         }
 
@@ -383,14 +429,14 @@ fun GameScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = if (is25DBoard) 12.dp else 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Column(
                         modifier = Modifier
                             .widthIn(max = 560.dp)
                             .fillMaxHeight(),
-                        verticalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.Top
                     ) {
                         GameHeaderBar(
                             uiState = uiState,
@@ -406,7 +452,7 @@ fun GameScreen(
                             onBackClick = handleExitRequest
                         )
 
-                        if (is25DBoard) {
+                        if (hasCriticalAlert) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -417,8 +463,8 @@ fun GameScreen(
                             }
                         }
 
-                        if (!is25DBoard || uiState.isBotVsBotGame) {
-                            StatusAndHistoryStrip(uiState = uiState)
+                        if (uiState.isBotVsBotGame) {
+                            BotVsBotTelemetryStrip(uiState = uiState)
                             Spacer(modifier = Modifier.height(6.dp))
                         }
 
@@ -467,55 +513,46 @@ fun GameScreen(
                                 )
                             }
                         } else {
-                            // Classic original 2D board layout: fixed board with top & bottom PlayerHudBars
-                            PlayerHudBar(
-                                name = topName,
-                                color = topColor,
-                                isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
-                                timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                                showClock = uiState.timeControlSeconds > 0,
-                                capturedPieces = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                                advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
-                            )
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Box(
+                            // Zero-gap 2D layout: giant Selected/Last-Move Piece Showcase Card on left + compact Name/Timer cards on right, board anchored cleanly at bottom
+                            Top2DGameOverviewPanel(
+                                uiState = uiState,
+                                topName = topName,
+                                topColor = topColor,
+                                bottomName = bottomName,
+                                bottomColor = bottomColor,
+                                showcaseState = showcaseState,
+                                materialBalance = materialBalance,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                ChessBoardView(
-                                    boardState = uiState.boardState,
-                                    palette = uiState.activeBoardPalette,
-                                    flipped = uiState.boardFlipped,
-                                    selectedSquare = uiState.selectedSquare,
-                                    legalMoves = uiState.legalMovesForSelected,
-                                    threatenedSquares = threatenedSquares,
-                                    interactive = uiState.canLocalPlayerMoveNow,
-                                    transparentOccludingPieces = false,
-                                    onSquareClick = onSquareTapped,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                                    .weight(1f)
+                                    .padding(horizontal = 2.dp, vertical = 4.dp)
+                            )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                            PlayerHudBar(
-                                name = bottomName,
-                                color = bottomColor,
-                                isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
-                                timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
-                                showClock = uiState.timeControlSeconds > 0,
-                                capturedPieces = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack,
-                                advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0)
+                            ChessBoardView(
+                                boardState = uiState.boardState,
+                                palette = uiState.activeBoardPalette,
+                                flipped = uiState.boardFlipped,
+                                selectedSquare = uiState.selectedSquare,
+                                legalMoves = uiState.legalMovesForSelected,
+                                threatenedSquares = threatenedSquares,
+                                interactive = uiState.canLocalPlayerMoveNow,
+                                transparentOccludingPieces = false,
+                                onSquareClick = onSquareTapped,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        if (uiState.boardState.status.isGameOver || uiState.opponentDisconnected || uiState.isBotVsBotGame) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
 
-                        Box(modifier = Modifier.navigationBarsPadding().padding(bottom = 10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .padding(bottom = if (is25DBoard) 10.dp else 8.dp)
+                        ) {
                             if (uiState.boardState.status.isGameOver || uiState.opponentDisconnected) {
                                 GameOverBanner(
                                     status = uiState.boardState.status,
@@ -896,18 +933,7 @@ private fun GameHeaderBar(
             )
         }
 
-        if (!is25DBoard) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                GameTurnStatusPill(uiState = uiState)
-            }
-        } else {
-            Spacer(modifier = Modifier.weight(1f))
-        }
+        Spacer(modifier = Modifier.weight(1f))
 
         // Quick Toggles: Threat Warning, Zoom (2.5D only), Bot Undo (bot games only), Sound, Board Theme
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1010,232 +1036,397 @@ private fun GameHeaderBar(
     }
 }
 
+private data class ShowcasePieceState(
+    val piece: ChessPiece?,
+    val badgeLabel: String?,
+    val isOpponentMove: Boolean
+)
+
 @Composable
-private fun StatusAndHistoryStrip(uiState: ChessUiState) {
-    val history = uiState.boardState.history
-    val listState = rememberLazyListState()
+private fun Top2DGameOverviewPanel(
+    uiState: ChessUiState,
+    topName: String,
+    topColor: PieceColor,
+    bottomName: String,
+    bottomColor: PieceColor,
+    showcaseState: ShowcasePieceState,
+    materialBalance: Int,
+    modifier: Modifier = Modifier
+) {
+    val topIsThinking = uiState.isBotThinking && uiState.boardState.turn == topColor
+    val bottomIsThinking = uiState.isBotThinking && uiState.boardState.turn == bottomColor
+    val topCaptured = if (topColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack
+    val bottomCaptured = if (bottomColor == PieceColor.WHITE) uiState.boardState.capturedByWhite else uiState.boardState.capturedByBlack
 
-    LaunchedEffect(history.size) {
-        if (history.isNotEmpty()) {
-            listState.animateScrollToItem(history.lastIndex)
+    Row(
+        modifier = modifier
+            .heightIn(min = 152.dp)
+            .testTag("top_2d_game_overview_panel"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // RIGHT side (first child in RTL): compact stacked Opponent (ربات) & Player Name/Timer cards
+        Column(
+            modifier = Modifier
+                .weight(0.95f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CompactStackedClockCard(
+                name = topName,
+                color = topColor,
+                isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
+                isThinking = topIsThinking,
+                timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                showClock = uiState.timeControlSeconds > 0,
+                advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0),
+                capturedPieces = topCaptured,
+                testTag = "top_opponent_clock_card",
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            CompactStackedClockCard(
+                name = bottomName,
+                color = bottomColor,
+                isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
+                isThinking = bottomIsThinking,
+                timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
+                showClock = uiState.timeControlSeconds > 0,
+                advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0),
+                capturedPieces = bottomCaptured,
+                testTag = "top_player_clock_card",
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        if (uiState.isBotGame) {
-            val assessment = uiState.lastMoveAssessment
-            Surface(
-                color = WalnutElevated,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, AntiqueGold.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+        // LEFT side (second child in RTL): generous towering Showcase Card for Selected or Opponent's Last Moved Piece
+        SelectedPieceShowcaseCard(
+            showcaseState = showcaseState,
+            turnColor = uiState.boardState.turn,
+            modifier = Modifier
+                .weight(1.38f)
+                .fillMaxHeight()
+        )
+    }
+}
+
+@Composable
+private fun CompactStackedClockCard(
+    name: String,
+    color: PieceColor,
+    isActiveTurn: Boolean,
+    isThinking: Boolean,
+    timeMs: Long,
+    showClock: Boolean,
+    advantage: Int,
+    capturedPieces: List<PieceType>,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val isLowTime = showClock && timeMs in 1..29_999L
+    Surface(
+        color = if (isActiveTurn) WalnutContainer else WalnutSurface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .border(
+                width = if (isActiveTurn) 1.5.dp else 1.dp,
+                color = if (isActiveTurn) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(14.dp)
+            )
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (color == PieceColor.WHITE) Color(0xFFF3E2C5) else Color(0xFF1A1512))
+                        .border(
+                            width = 1.2.dp,
+                            color = if (isActiveTurn) AntiqueGold else WalnutOutline,
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (assessment != null) {
-                        val scoreColor = when {
-                            assessment.score1To10 >= 8 -> JadeEmerald
-                            assessment.score1To10 >= 5 -> AntiqueGoldLight
-                            else -> RubyCrimson
-                        }
-                        Text(
-                            text = "امتیاز حرکت ${assessment.playedMoveNotation}: ${assessment.score1To10}/۱۰ (${assessment.labelFa})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scoreColor,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.testTag("last_move_quality_badge")
-                        )
-                    } else {
-                        Text(
-                            text = "ارزیابی کیفیت حرکات ۱ تا ۱۰ فعال است",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = WarmIvoryMuted
-                        )
-                    }
-                    Text(
-                        text = "پاسخ ربات: سطح ${uiState.currentBotTier}",
-                        style = MaterialTheme.typography.labelSmall,
+                    ChessPieceIcon(
+                        piece = ChessPiece(PieceType.KING, color),
+                        size = 17.dp
+                    )
+                }
+
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = WarmIvory,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (isThinking) {
+                    CircularProgressIndicator(
                         color = AntiqueGoldLight,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.testTag("bot_current_tier_badge")
+                        strokeWidth = 1.8.dp,
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }
-        } else if (uiState.isBotVsBotGame) {
-            BotVsBotTelemetryStrip(uiState = uiState)
-        }
 
-        Surface(
-            color = WalnutSurface,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .border(1.dp, WalnutOutline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-        ) {
-        if (history.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "حرکت اول با مهره سفید است",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = WarmIvoryMuted
-                )
-            }
-        } else {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                LazyRow(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(history) { idx, record: MoveRecord ->
-                        val isWhiteMove = idx % 2 == 0
-                        val prefix = if (isWhiteMove) "${record.moveNumber}. " else ""
-                        val isLatest = idx == history.lastIndex
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isLatest) AntiqueGold.copy(alpha = 0.22f) else Color.Transparent)
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                        ) {
+                if (showClock) {
+                    Surface(
+                        color = when {
+                            isLowTime -> RubyContainer
+                            isActiveTurn -> AntiqueGold
+                            else -> WalnutElevated
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.border(
+                            1.dp,
+                            if (isLowTime) RubyCrimson else Color.Transparent,
+                            RoundedCornerShape(8.dp)
+                        )
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
-                                text = "$prefix${record.notation}",
+                                text = formatClock(timeMs),
                                 fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = if (isLatest) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isLatest) AntiqueGoldLight else WarmIvoryMuted
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = when {
+                                    isLowTime -> RubyCrimson
+                                    isActiveTurn -> OnGoldDark
+                                    else -> WarmIvoryMuted
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (isActiveTurn) "نوبت" else "آماده",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isActiveTurn) AntiqueGoldLight else WarmIvoryMuted
+                    )
+                }
+
+                if (advantage > 0) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = "+$advantage",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = JadeEmerald
+                        )
+                    }
+                }
+            }
+
+            if (capturedPieces.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    capturedPieces.take(6).forEach { capType ->
+                        ChessPieceIcon(
+                            piece = ChessPiece(capType, color.opposite),
+                            size = 16.dp,
+                            broken = true
+                        )
+                    }
+                    if (capturedPieces.size > 6) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "+${capturedPieces.size - 6}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WarmIvoryMuted
                             )
                         }
                     }
                 }
             }
-        }
         }
     }
 }
 
 @Composable
-private fun PlayerHudBar(
-    name: String,
-    color: PieceColor,
-    isActiveTurn: Boolean,
-    timeMs: Long,
-    showClock: Boolean,
-    capturedPieces: List<PieceType>,
-    advantage: Int
+private fun SelectedPieceShowcaseCard(
+    showcaseState: ShowcasePieceState,
+    turnColor: PieceColor,
+    modifier: Modifier = Modifier
 ) {
-    val isLowTime = showClock && timeMs in 1..29_999L
-    Surface(
-        color = if (isActiveTurn) WalnutContainer else WalnutSurface,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
+    val piece = showcaseState.piece
+    val isActive = piece != null
+    val borderColor = when {
+        showcaseState.isOpponentMove -> RubyCrimson.copy(alpha = 0.85f)
+        isActive -> AntiqueGold
+        else -> WalnutOutline.copy(alpha = 0.6f)
+    }
+    val pillBg = if (showcaseState.isOpponentMove) {
+        RubyContainer.copy(alpha = 0.9f)
+    } else {
+        AntiqueGold.copy(alpha = 0.18f)
+    }
+    val pillBorder = if (showcaseState.isOpponentMove) {
+        RubyCrimson.copy(alpha = 0.65f)
+    } else {
+        AntiqueGold.copy(alpha = 0.55f)
+    }
+    val pillTextColor = if (showcaseState.isOpponentMove) WarmIvory else AntiqueGoldLight
+    val bgBrush = when {
+        piece == null -> Brush.verticalGradient(
+            colors = listOf(WalnutSurface, EspressoBg.copy(alpha = 0.92f))
+        )
+        piece.color == PieceColor.BLACK -> Brush.radialGradient(
+            colors = listOf(Color(0xFFCBB593), Color(0xFF7B654B), WalnutElevated)
+        )
+        else -> Brush.radialGradient(
+            colors = listOf(Color(0xFF47372B), WalnutContainer, WalnutSurface)
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(bgBrush)
             .border(
-                width = if (isActiveTurn) 1.5.dp else 1.dp,
-                color = if (isActiveTurn) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(16.dp)
+                width = if (isActive) 1.6.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(18.dp)
             )
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("selected_piece_showcase_card"),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(if (color == PieceColor.WHITE) Color(0xFFF3E2C5) else Color(0xFF1A1512))
-                    .border(
-                        width = 1.5.dp,
-                        color = if (isActiveTurn) AntiqueGold else WalnutOutline,
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
+        AnimatedContent(
+            targetState = showcaseState,
+            transitionSpec = {
+                (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                    scaleIn(initialScale = 0.88f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
+                    .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
+            },
+            label = "selected_piece_showcase"
+        ) { state ->
+            val displayPiece = state.piece
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                ChessPieceIcon(
-                    piece = ChessPiece(PieceType.KING, color),
-                    size = 24.dp
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = WarmIvory,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    capturedPieces.take(10).forEach { capType ->
-                        ChessPieceIcon(
-                            piece = ChessPiece(capType, color.opposite),
-                            size = 15.dp
-                        )
-                    }
-                    if (advantage > 0) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                if (displayPiece != null) {
+                    // Subtle top origin badge showing whether this is player's selection or opponent/bot's last move
+                    Surface(
+                        color = WalnutSurface.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.padding(top = 1.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (displayPiece.color == PieceColor.WHITE) Color(0xFFF3E2C5)
+                                        else Color(0xFF1F1916)
+                                    )
+                                    .border(0.8.dp, AntiqueGold.copy(alpha = 0.7f), CircleShape)
+                            )
                             Text(
-                                text = "+$advantage",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = JadeEmerald
+                                text = state.badgeLabel.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.isOpponentMove) RubyCrimson.copy(alpha = 0.95f) else WarmIvory,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("showcase_piece_origin_label")
                             )
                         }
                     }
-                }
-            }
 
-            if (showClock) {
-                Surface(
-                    color = when {
-                        isLowTime -> RubyContainer
-                        isActiveTurn -> AntiqueGold
-                        else -> WalnutElevated
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.border(
-                        1.dp,
-                        if (isLowTime) RubyCrimson else Color.Transparent,
-                        RoundedCornerShape(12.dp)
-                    )
-                ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            text = formatClock(timeMs),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            color = when {
-                                isLowTime -> RubyCrimson
-                                isActiveTurn -> OnGoldDark
-                                else -> WarmIvoryMuted
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    // Towering full-height showcase of the carved chess figurine
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ChessPieceIcon(
+                            piece = displayPiece,
+                            fillBounds = true
                         )
                     }
+
+                    Surface(
+                        color = pillBg,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.border(
+                            width = 0.9.dp,
+                            color = pillBorder,
+                            shape = RoundedCornerShape(50)
+                        )
+                    ) {
+                        Text(
+                            text = pieceTypeFa(displayPiece.type),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = pillTextColor,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 3.dp)
+                                .testTag("selected_piece_name_label")
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ChessPieceIcon(
+                            piece = ChessPiece(PieceType.KNIGHT, turnColor),
+                            fillBounds = true,
+                            modifier = Modifier.alpha(0.22f)
+                        )
+                    }
+                    Text(
+                        text = "انتخاب مهره",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WarmIvoryMuted.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("selected_piece_name_label")
+                    )
                 }
             }
         }
@@ -1282,6 +1473,7 @@ private fun TopGameOverviewPanel(
                 name = topName,
                 color = topColor,
                 isActiveTurn = uiState.boardState.turn == topColor && !uiState.boardState.status.isGameOver,
+                isThinking = uiState.isBotThinking && uiState.boardState.turn == topColor,
                 timeMs = if (topColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
                 showClock = uiState.timeControlSeconds > 0,
                 advantage = if (topColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0),
@@ -1294,6 +1486,7 @@ private fun TopGameOverviewPanel(
                 name = bottomName,
                 color = bottomColor,
                 isActiveTurn = uiState.boardState.turn == bottomColor && !uiState.boardState.status.isGameOver,
+                isThinking = uiState.isBotThinking && uiState.boardState.turn == bottomColor,
                 timeMs = if (bottomColor == PieceColor.WHITE) uiState.whiteTimeMs else uiState.blackTimeMs,
                 showClock = uiState.timeControlSeconds > 0,
                 advantage = if (bottomColor == PieceColor.WHITE) materialBalance.coerceAtLeast(0) else (-materialBalance).coerceAtLeast(0),
@@ -1315,7 +1508,8 @@ private fun CompactPlayerClockCard(
     advantage: Int,
     cardHeight: Dp,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isThinking: Boolean = false
 ) {
     val isLowTime = showClock && timeMs in 1..29_999L
     val isCompactCard = cardHeight < 70.dp
@@ -1361,14 +1555,26 @@ private fun CompactPlayerClockCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = WarmIvory,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = WarmIvory,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isThinking) {
+                            CircularProgressIndicator(
+                                color = AntiqueGoldLight,
+                                strokeWidth = 1.8.dp,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
                     if (advantage > 0) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
@@ -1450,15 +1656,27 @@ private fun CompactPlayerClockCard(
                         )
                     }
 
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = WarmIvory,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = WarmIvory,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isThinking) {
+                            CircularProgressIndicator(
+                                color = AntiqueGoldLight,
+                                strokeWidth = 1.8.dp,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
 
                     if (advantage > 0) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
