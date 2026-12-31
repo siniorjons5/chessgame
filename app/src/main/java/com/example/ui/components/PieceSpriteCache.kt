@@ -319,24 +319,39 @@ fun rememberPieceSprite(
 
 @Composable
 fun PreloadActivePieceSetEffect(
-    setId: String,
+    whiteSetId: String,
+    blackSetId: String = whiteSetId,
     whiteColorCol: Int,
     blackColorCol: Int,
     whiteCustomArgb: Long = 0L,
     blackCustomArgb: Long = 0L
 ) {
-    if (setId == ChessPieceSets.CLASSIC_ID) return
+    if (whiteSetId == ChessPieceSets.CLASSIC_ID && blackSetId == ChessPieceSets.CLASSIC_ID) return
     val context = LocalContext.current
-    LaunchedEffect(setId, whiteColorCol, blackColorCol, whiteCustomArgb, blackCustomArgb) {
+    LaunchedEffect(whiteSetId, blackSetId, whiteColorCol, blackColorCol, whiteCustomArgb, blackCustomArgb) {
         withContext(Dispatchers.IO) {
-            PieceSpriteCache.preloadSet(
-                context = context,
-                setId = setId,
-                whiteCol = whiteColorCol,
-                blackCol = blackColorCol,
-                whiteCustomArgb = whiteCustomArgb,
-                blackCustomArgb = blackCustomArgb
-            )
+            if (whiteSetId != ChessPieceSets.CLASSIC_ID) {
+                for (type in PieceType.entries) {
+                    PieceSpriteCache.loadSync(
+                        context = context,
+                        setId = whiteSetId,
+                        type = type,
+                        colorCol = whiteColorCol.coerceIn(0, 5),
+                        customArgb = whiteCustomArgb
+                    )
+                }
+            }
+            if (blackSetId != ChessPieceSets.CLASSIC_ID) {
+                for (type in PieceType.entries) {
+                    PieceSpriteCache.loadSync(
+                        context = context,
+                        setId = blackSetId,
+                        type = type,
+                        colorCol = blackColorCol.coerceIn(0, 5),
+                        customArgb = blackCustomArgb
+                    )
+                }
+            }
         }
     }
 }

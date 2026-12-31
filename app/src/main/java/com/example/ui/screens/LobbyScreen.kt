@@ -414,8 +414,25 @@ fun LobbyScreen(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         // Quick link to Settings -> Chess Piece Character Selector
-                        val activePieceSet = remember(uiState.pieceSetId) {
-                            ChessPieceSets.findById(uiState.pieceSetId)
+                        val activePieceSummary = remember(
+                            uiState.whitePieceSetId,
+                            uiState.blackPieceSetId,
+                            uiState.whitePieceSet25DId,
+                            uiState.blackPieceSet25DId
+                        ) {
+                            fun titleFor(setId: String, set25DId: String): String =
+                                if (setId == ChessPieceSets.CLASSIC_ID) {
+                                    com.example.ui.theme.PieceSets25D.findById(set25DId).titleFa
+                                } else {
+                                    ChessPieceSets.findById(setId).titleFa
+                                }
+                            val whiteTitle = titleFor(uiState.whitePieceSetId, uiState.whitePieceSet25DId)
+                            val blackTitle = titleFor(uiState.blackPieceSetId, uiState.blackPieceSet25DId)
+                            if (whiteTitle == blackTitle) {
+                                "طرح فعلی: $whiteTitle"
+                            } else {
+                                "سفید: $whiteTitle · سیاه: $blackTitle"
+                            }
                         }
                         Row(
                             modifier = Modifier
@@ -450,7 +467,7 @@ fun LobbyScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "طرح فعلی: ${activePieceSet.titleFa} (۱۵ کاراکتر + کلاسیک)",
+                                    text = activePieceSummary,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = AntiqueGoldLight,
                                     maxLines = 1,

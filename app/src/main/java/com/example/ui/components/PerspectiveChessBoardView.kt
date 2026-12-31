@@ -103,10 +103,6 @@ fun PerspectiveChessBoardView(
     val appearance = LocalPieceAppearance.current
     val userPieceScale = appearance.pieceScaleFactor
         .coerceIn(ChessPieceSets.MIN_PIECE_SCALE, 1.18f)
-    val active25DSetId = PieceSets25D.normalizeId(appearance.pieceSet25DId)
-    val active25DSetDef = remember(active25DSetId) { PieceSets25D.findById(active25DSetId) }
-    val useStone25D = Board25DConfig.useStone25DPiecesByDefault &&
-        appearance.setId == ChessPieceSets.CLASSIC_ID
 
     val density = LocalDensity.current
     val selectedMotion = rememberSelectedPieceMotion(selectedSquare)
@@ -324,6 +320,12 @@ fun PerspectiveChessBoardView(
                                     else -> PieceVisualState.NORMAL
                                 }
 
+                                val pieceSetId = appearance.setIdFor(piece.color)
+                                val piece25DSetId = PieceSets25D.normalizeId(appearance.pieceSet25DIdFor(piece.color))
+                                val piece25DSetDef = PieceSets25D.findById(piece25DSetId)
+                                val useStone25D = Board25DConfig.useStone25DPiecesByDefault &&
+                                    pieceSetId == ChessPieceSets.CLASSIC_ID
+
                                 val baseAnchor = calibration.squareBaseAnchorScreen(visualRow, visualCol, imageRect)
                                 val drawWidthPx: Float
                                 val drawHeightPx: Float
@@ -372,9 +374,9 @@ fun PerspectiveChessBoardView(
                                 }
 
                                 val useSpriteAnim = isSelected && useStone25D &&
-                                    active25DSetDef.hasSpriteAnim(piece.color)
+                                    piece25DSetDef.hasSpriteAnim(piece.color)
                                 val animFrameBitmap = rememberSelected25DAnimFrame(
-                                    setId = active25DSetId,
+                                    setId = piece25DSetId,
                                     piece = piece,
                                     isSelected = useSpriteAnim
                                 )
@@ -427,7 +429,7 @@ fun PerspectiveChessBoardView(
                                     }
                                     if (useStone25D) {
                                         Stone25DPieceSprite(
-                                            setId = active25DSetId,
+                                            setId = piece25DSetId,
                                             piece = piece,
                                             visualState = visualState,
                                             animFrameOverride = animFrameBitmap,

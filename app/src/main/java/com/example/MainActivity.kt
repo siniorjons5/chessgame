@@ -46,13 +46,17 @@ fun WifiChessApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     PreloadActivePieceSetEffect(
-        setId = uiState.pieceSetId,
+        whiteSetId = uiState.whitePieceSetId,
+        blackSetId = uiState.blackPieceSetId,
         whiteColorCol = uiState.whitePieceColorCol,
         blackColorCol = uiState.blackPieceColorCol,
         whiteCustomArgb = uiState.whitePieceCustomArgb,
         blackCustomArgb = uiState.blackPieceCustomArgb
     )
-    PreloadActive25DPieceSetEffect(setId = uiState.pieceSet25DId)
+    PreloadActive25DPieceSetEffect(
+        whiteSetId = uiState.whitePieceSet25DId,
+        blackSetId = uiState.blackPieceSet25DId
+    )
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -77,7 +81,11 @@ fun WifiChessApp(
                     uiState = uiState,
                     onUpdateName = viewModel::updatePlayerName,
                     onSelectPieceSet = viewModel::selectPieceSet,
+                    onSelectWhitePieceSet = viewModel::selectWhitePieceSet,
+                    onSelectBlackPieceSet = viewModel::selectBlackPieceSet,
                     onSelectPieceSet25D = viewModel::selectPieceSet25D,
+                    onSelectWhitePieceSet25D = viewModel::selectWhitePieceSet25D,
+                    onSelectBlackPieceSet25D = viewModel::selectBlackPieceSet25D,
                     onUpdatePieceScale = viewModel::updatePieceScale,
                     onUpdateWhiteCustomColor = viewModel::updateWhiteCustomColor,
                     onUpdateBlackCustomColor = viewModel::updateBlackCustomColor,
@@ -140,7 +148,11 @@ fun WifiChessApp(
                     onFlipBoard = viewModel::flipBoard,
                     onSelectBoardTheme = viewModel::selectBoardTheme,
                     onSelectPieceSet = viewModel::selectPieceSet,
+                    onSelectWhitePieceSet = viewModel::selectWhitePieceSet,
+                    onSelectBlackPieceSet = viewModel::selectBlackPieceSet,
                     onSelectPieceSet25D = viewModel::selectPieceSet25D,
+                    onSelectWhitePieceSet25D = viewModel::selectWhitePieceSet25D,
+                    onSelectBlackPieceSet25D = viewModel::selectBlackPieceSet25D,
                     onUpdatePieceScale = viewModel::updatePieceScale,
                     onUpdateWhiteCustomColor = viewModel::updateWhiteCustomColor,
                     onUpdateBlackCustomColor = viewModel::updateBlackCustomColor,

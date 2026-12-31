@@ -55,9 +55,10 @@ fun ChessPieceIcon(
     val customArgb = appearance.customArgbFor(piece.color)
     val customColor = appearance.customColorFor(piece.color)
 
-    val spriteBitmap = if (appearance.setId != ChessPieceSets.CLASSIC_ID) {
+    val activeSetId = appearance.setIdFor(piece.color)
+    val spriteBitmap = if (activeSetId != ChessPieceSets.CLASSIC_ID) {
         rememberPieceSprite(
-            setId = appearance.setId,
+            setId = activeSetId,
             type = piece.type,
             colorCol = appearance.colorColumnFor(piece.color),
             customArgb = customArgb,

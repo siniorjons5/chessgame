@@ -63,10 +63,16 @@ object Piece25DSpriteCache {
 }
 
 @Composable
-fun PreloadActive25DPieceSetEffect(setId: String) {
+fun PreloadActive25DPieceSetEffect(
+    whiteSetId: String,
+    blackSetId: String = whiteSetId
+) {
     val context = LocalContext.current
-    LaunchedEffect(setId) {
-        Piece25DSpriteCache.preloadSet(context, setId)
+    LaunchedEffect(whiteSetId, blackSetId) {
+        Piece25DSpriteCache.preloadSet(context, whiteSetId)
+        if (blackSetId != whiteSetId) {
+            Piece25DSpriteCache.preloadSet(context, blackSetId)
+        }
     }
 }
 

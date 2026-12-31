@@ -26,13 +26,27 @@ enum class PieceTeamColor(
 
 data class PieceAppearanceConfig(
     val setId: String = ChessPieceSets.CLASSIC_ID,
+    val whiteSetId: String = setId,
+    val blackSetId: String = setId,
     val whiteColorCol: Int = ChessPieceSets.DEFAULT_WHITE_COLOR_COL,
     val blackColorCol: Int = ChessPieceSets.DEFAULT_BLACK_COLOR_COL,
     val pieceScaleFactor: Float = ChessPieceSets.DEFAULT_PIECE_SCALE,
     val whiteCustomArgb: Long = 0L,
     val blackCustomArgb: Long = 0L,
-    val pieceSet25DId: String = PieceSets25D.DEFAULT_ID
+    val pieceSet25DId: String = PieceSets25D.DEFAULT_ID,
+    val whitePieceSet25DId: String = pieceSet25DId,
+    val blackPieceSet25DId: String = pieceSet25DId
 ) {
+    fun setIdFor(color: PieceColor): String = when (color) {
+        PieceColor.WHITE -> whiteSetId
+        PieceColor.BLACK -> blackSetId
+    }
+
+    fun pieceSet25DIdFor(color: PieceColor): String = when (color) {
+        PieceColor.WHITE -> whitePieceSet25DId
+        PieceColor.BLACK -> blackPieceSet25DId
+    }
+
     fun colorColumnFor(color: PieceColor): Int {
         return when (color) {
             PieceColor.WHITE -> whiteColorCol.coerceIn(0, 5)
@@ -51,6 +65,12 @@ data class PieceAppearanceConfig(
         val argb = customArgbFor(color)
         return if (argb != 0L) Color(argb.toInt()) else null
     }
+}
+
+enum class PieceTeamEditTarget {
+    WHITE,
+    BLACK,
+    BOTH
 }
 
 val LocalPieceAppearance = compositionLocalOf { PieceAppearanceConfig() }

@@ -83,12 +83,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.chess.ChessPiece
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.ui.components.ChessPieceIcon
 import com.example.ui.components.PieceSets25DPickerCard
+import com.example.ui.components.PieceTeamTargetSelector
 import com.example.ui.components.board25DDrawableFor
 import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
@@ -103,6 +105,7 @@ import com.example.ui.theme.OnGoldDark
 import com.example.ui.theme.PieceAppearanceConfig
 import com.example.ui.theme.PieceSets25D
 import com.example.ui.theme.PieceTeamColor
+import com.example.ui.theme.PieceTeamEditTarget
 import com.example.ui.theme.WalnutContainer
 import com.example.ui.theme.WalnutElevated
 import com.example.ui.theme.WalnutOutline
@@ -117,7 +120,11 @@ fun SettingsScreen(
     uiState: ChessUiState,
     onUpdateName: (String) -> Unit,
     onSelectPieceSet: (String) -> Unit,
+    onSelectWhitePieceSet: (String) -> Unit = onSelectPieceSet,
+    onSelectBlackPieceSet: (String) -> Unit = onSelectPieceSet,
     onSelectPieceSet25D: (String) -> Unit = {},
+    onSelectWhitePieceSet25D: (String) -> Unit = onSelectPieceSet25D,
+    onSelectBlackPieceSet25D: (String) -> Unit = onSelectPieceSet25D,
     onUpdatePieceScale: (Float) -> Unit,
     onUpdateWhiteCustomColor: (Long) -> Unit,
     onUpdateBlackCustomColor: (Long) -> Unit,
@@ -129,6 +136,7 @@ fun SettingsScreen(
 ) {
     BackHandler { onBack() }
     var showNameDialog by remember { mutableStateOf(false) }
+    var pieceEditTarget by remember { mutableStateOf(PieceTeamEditTarget.WHITE) }
 
     Box(
         modifier = Modifier
@@ -192,23 +200,42 @@ fun SettingsScreen(
                     onUpdatePieceScale = onUpdatePieceScale
                 )
 
-                // 2.5D Piece Sets (4 complete uploaded packs with 4-frame selection animation)
+                // 2.5D Piece Sets (4 complete uploaded packs with independent White/Black selection)
                 PieceSets25DPickerCard(
-                    selected25DSetId = uiState.pieceSet25DId,
-                    active2DSetId = uiState.pieceSetId,
+                    selectedWhite25DSetId = uiState.whitePieceSet25DId,
+                    selectedBlack25DSetId = uiState.blackPieceSet25DId,
+                    activeWhite2DSetId = uiState.whitePieceSetId,
+                    activeBlack2DSetId = uiState.blackPieceSetId,
                     palette = uiState.activeBoardPalette,
-                    onSelect25DSet = onSelectPieceSet25D
+                    editTarget = pieceEditTarget,
+                    onChangeEditTarget = { pieceEditTarget = it },
+                    onSelect25DSet = { setId ->
+                        when (pieceEditTarget) {
+                            PieceTeamEditTarget.WHITE -> onSelectWhitePieceSet25D(setId)
+                            PieceTeamEditTarget.BLACK -> onSelectBlackPieceSet25D(setId)
+                            PieceTeamEditTarget.BOTH -> onSelectPieceSet25D(setId)
+                        }
+                    }
                 )
 
-                // Full Custom HSV Color Picker + 16 Character Sets
+                // Full Custom HSV Color Picker + 10 Ancient Character Sets (independent per side)
                 ChessPieceCharacterPickerSection(
-                    selectedSetId = uiState.pieceSetId,
+                    selectedWhiteSetId = uiState.whitePieceSetId,
+                    selectedBlackSetId = uiState.blackPieceSetId,
                     whiteColorCol = uiState.whitePieceColorCol,
                     blackColorCol = uiState.blackPieceColorCol,
                     whiteCustomArgb = uiState.whitePieceCustomArgb,
                     blackCustomArgb = uiState.blackPieceCustomArgb,
                     palette = uiState.activeBoardPalette,
-                    onSelectPieceSet = onSelectPieceSet,
+                    editTarget = pieceEditTarget,
+                    onChangeEditTarget = { pieceEditTarget = it },
+                    onSelectPieceSet = { setId ->
+                        when (pieceEditTarget) {
+                            PieceTeamEditTarget.WHITE -> onSelectWhitePieceSet(setId)
+                            PieceTeamEditTarget.BLACK -> onSelectBlackPieceSet(setId)
+                            PieceTeamEditTarget.BOTH -> onSelectPieceSet(setId)
+                        }
+                    },
                     onUpdateWhiteCustomColor = onUpdateWhiteCustomColor,
                     onUpdateBlackCustomColor = onUpdateBlackCustomColor
                 )
@@ -369,11 +396,25 @@ fun LivePieceSetPreviewCard(
     palette: BoardPalette,
     appearance: PieceAppearanceConfig
 ) {
-    val activeSetTitle = remember(appearance.setId, appearance.pieceSet25DId) {
-        if (appearance.setId == ChessPieceSets.CLASSIC_ID) {
-            "۲.۵ بعدی (${PieceSets25D.findById(appearance.pieceSet25DId).titleFa})"
+    val activeSetTitle = remember(
+        appearance.whiteSetId,
+        appearance.blackSetId,
+        appearance.whitePieceSet25DId,
+        appearance.blackPieceSet25DId
+    ) {
+        fun labelFor(setId: String, set25DId: String): String {
+            return if (setId == ChessPieceSets.CLASSIC_ID) {
+                "۲.۵ بعدی (${PieceSets25D.findById(set25DId).titleFa})"
+            } else {
+                ChessPieceSets.findById(setId).titleFa
+            }
+        }
+        val whiteLabel = labelFor(appearance.whiteSetId, appearance.whitePieceSet25DId)
+        val blackLabel = labelFor(appearance.blackSetId, appearance.blackPieceSet25DId)
+        if (whiteLabel == blackLabel) {
+            "پیش‌نمایش زنده: $whiteLabel"
         } else {
-            ChessPieceSets.findById(appearance.setId).titleFa
+            "سفید: $whiteLabel · سیاه: $blackLabel"
         }
     }
     val blackRow = listOf(PieceType.KING, PieceType.QUEEN, PieceType.BISHOP, PieceType.KNIGHT)
@@ -394,7 +435,10 @@ fun LivePieceSetPreviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Default.Style,
                         contentDescription = null,
@@ -403,12 +447,15 @@ fun LivePieceSetPreviewCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "پیش‌نمایش زنده: $activeSetTitle",
+                        text = activeSetTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = WarmIvory,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "${(appearance.pieceScaleFactor * 100f).roundToInt()}٪ · ${palette.titleFa}",
                     style = MaterialTheme.typography.labelSmall,
@@ -592,16 +639,24 @@ fun PieceSizeSelectorCard(
 
 @Composable
 fun ChessPieceCharacterPickerSection(
-    selectedSetId: String,
+    selectedWhiteSetId: String,
+    selectedBlackSetId: String,
     whiteColorCol: Int,
     blackColorCol: Int,
     whiteCustomArgb: Long,
     blackCustomArgb: Long,
     palette: BoardPalette,
+    editTarget: PieceTeamEditTarget,
+    onChangeEditTarget: (PieceTeamEditTarget) -> Unit,
     onSelectPieceSet: (String) -> Unit,
     onUpdateWhiteCustomColor: (Long) -> Unit,
     onUpdateBlackCustomColor: (Long) -> Unit
 ) {
+    val activeTeamForSwatch = when (editTarget) {
+        PieceTeamEditTarget.BLACK -> selectedBlackSetId
+        PieceTeamEditTarget.WHITE, PieceTeamEditTarget.BOTH -> selectedWhiteSetId
+    }
+
     Surface(
         color = WalnutSurface,
         shape = RoundedCornerShape(20.dp),
@@ -627,7 +682,9 @@ fun ChessPieceCharacterPickerSection(
 
             // Full Free-Spectrum HSV Color Picker for White and Black Pieces
             TeamCustomColorPickerPanel(
-                selectedSetId = selectedSetId,
+                selectedSetId = activeTeamForSwatch,
+                editTarget = editTarget,
+                onChangeEditTarget = onChangeEditTarget,
                 whiteColorCol = whiteColorCol,
                 blackColorCol = blackColorCol,
                 whiteCustomArgb = whiteCustomArgb,
@@ -638,7 +695,14 @@ fun ChessPieceCharacterPickerSection(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 2-column grid of the 6 Ancient Persian sets
+            PieceTeamTargetSelector(
+                editTarget = editTarget,
+                onSelectTarget = onChangeEditTarget
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 2-column grid of the 10 Ancient sets
             val rows = remember { ChessPieceSets.allSets.chunked(2) }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { pair ->
@@ -649,7 +713,8 @@ fun ChessPieceCharacterPickerSection(
                         pair.forEach { setDef ->
                             PieceSetGridCard(
                                 setDef = setDef,
-                                selected = setDef.id == selectedSetId,
+                                selectedForWhite = setDef.id == selectedWhiteSetId,
+                                selectedForBlack = setDef.id == selectedBlackSetId,
                                 whiteColorCol = whiteColorCol,
                                 blackColorCol = blackColorCol,
                                 whiteCustomArgb = whiteCustomArgb,
@@ -672,6 +737,8 @@ fun ChessPieceCharacterPickerSection(
 @Composable
 private fun TeamCustomColorPickerPanel(
     selectedSetId: String,
+    editTarget: PieceTeamEditTarget,
+    onChangeEditTarget: (PieceTeamEditTarget) -> Unit,
     whiteColorCol: Int,
     blackColorCol: Int,
     whiteCustomArgb: Long,
@@ -680,6 +747,14 @@ private fun TeamCustomColorPickerPanel(
     onUpdateBlackCustomColor: (Long) -> Unit
 ) {
     var editingTeam by remember { mutableStateOf(PieceColor.WHITE) }
+
+    LaunchedEffect(editTarget) {
+        when (editTarget) {
+            PieceTeamEditTarget.WHITE -> editingTeam = PieceColor.WHITE
+            PieceTeamEditTarget.BLACK -> editingTeam = PieceColor.BLACK
+            PieceTeamEditTarget.BOTH -> Unit
+        }
+    }
 
     val defaultSwatchForTeam: (PieceColor) -> Color = { team ->
         if (selectedSetId == ChessPieceSets.CLASSIC_ID) {
@@ -791,7 +866,14 @@ private fun TeamCustomColorPickerPanel(
                                 color = if (isTabSelected) AntiqueGold else WalnutOutline.copy(alpha = 0.5f),
                                 shape = RoundedCornerShape(14.dp)
                             )
-                            .clickable { editingTeam = team }
+                            .clickable {
+                                editingTeam = team
+                                if (editTarget != PieceTeamEditTarget.BOTH) {
+                                    onChangeEditTarget(
+                                        if (team == PieceColor.WHITE) PieceTeamEditTarget.WHITE else PieceTeamEditTarget.BLACK
+                                    )
+                                }
+                            }
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                             .testTag("color_tab_${team.name.lowercase()}"),
                         verticalAlignment = Alignment.CenterVertically
@@ -1072,7 +1154,8 @@ private fun HueSpectrumBar(
 @Composable
 private fun PieceSetGridCard(
     setDef: ChessPieceSetDefinition,
-    selected: Boolean,
+    selectedForWhite: Boolean,
+    selectedForBlack: Boolean,
     whiteColorCol: Int,
     blackColorCol: Int,
     whiteCustomArgb: Long,
@@ -1081,6 +1164,7 @@ private fun PieceSetGridCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val selectedAny = selectedForWhite || selectedForBlack
     val cardAppearance = remember(setDef.id, whiteColorCol, blackColorCol, whiteCustomArgb, blackCustomArgb) {
         PieceAppearanceConfig(
             setId = setDef.id,
@@ -1094,10 +1178,10 @@ private fun PieceSetGridCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) WalnutContainer else WalnutElevated)
+            .background(if (selectedAny) WalnutContainer else WalnutElevated)
             .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
+                width = if (selectedAny) 2.dp else 1.dp,
+                color = if (selectedAny) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onClick)
@@ -1143,7 +1227,7 @@ private fun PieceSetGridCard(
                     }
                 }
 
-                if (selected) {
+                if (selectedForWhite && selectedForBlack) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -1155,9 +1239,27 @@ private fun PieceSetGridCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = "انتخاب شده",
+                            contentDescription = "انتخاب شده برای هر دو",
                             tint = OnGoldDark,
                             modifier = Modifier.size(13.dp)
+                        )
+                    }
+                } else if (selectedAny) {
+                    val badgeLabel = if (selectedForWhite) "سفید" else "سیاه"
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (selectedForWhite) Color(0xFFF3E2C5) else Color(0xFF1A1512))
+                            .border(1.dp, AntiqueGold, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = badgeLabel,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selectedForWhite) OnGoldDark else AntiqueGoldLight
                         )
                     }
                 }
@@ -1169,7 +1271,7 @@ private fun PieceSetGridCard(
         Text(
             text = setDef.titleFa,
             style = MaterialTheme.typography.titleSmall,
-            color = if (selected) AntiqueGoldLight else WarmIvory,
+            color = if (selectedAny) AntiqueGoldLight else WarmIvory,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1350,7 +1452,11 @@ private fun SettingsToggleRow(
 fun InGameAppearanceDialog(
     uiState: ChessUiState,
     onSelectPieceSet: (String) -> Unit,
+    onSelectWhitePieceSet: (String) -> Unit = onSelectPieceSet,
+    onSelectBlackPieceSet: (String) -> Unit = onSelectPieceSet,
     onSelectPieceSet25D: (String) -> Unit = {},
+    onSelectWhitePieceSet25D: (String) -> Unit = onSelectPieceSet25D,
+    onSelectBlackPieceSet25D: (String) -> Unit = onSelectPieceSet25D,
     onUpdatePieceScale: (Float) -> Unit,
     onUpdateWhiteCustomColor: (Long) -> Unit,
     onUpdateBlackCustomColor: (Long) -> Unit,
@@ -1358,6 +1464,8 @@ fun InGameAppearanceDialog(
     onToggleTransparentOccluding: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    var pieceEditTarget by remember { mutableStateOf(PieceTeamEditTarget.WHITE) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WalnutElevated,
@@ -1382,20 +1490,39 @@ fun InGameAppearanceDialog(
                 )
                 if (uiState.activeBoardPalette.isPerspective25D) {
                     PieceSets25DPickerCard(
-                        selected25DSetId = uiState.pieceSet25DId,
-                        active2DSetId = uiState.pieceSetId,
+                        selectedWhite25DSetId = uiState.whitePieceSet25DId,
+                        selectedBlack25DSetId = uiState.blackPieceSet25DId,
+                        activeWhite2DSetId = uiState.whitePieceSetId,
+                        activeBlack2DSetId = uiState.blackPieceSetId,
                         palette = uiState.activeBoardPalette,
-                        onSelect25DSet = onSelectPieceSet25D
+                        editTarget = pieceEditTarget,
+                        onChangeEditTarget = { pieceEditTarget = it },
+                        onSelect25DSet = { setId ->
+                            when (pieceEditTarget) {
+                                PieceTeamEditTarget.WHITE -> onSelectWhitePieceSet25D(setId)
+                                PieceTeamEditTarget.BLACK -> onSelectBlackPieceSet25D(setId)
+                                PieceTeamEditTarget.BOTH -> onSelectPieceSet25D(setId)
+                            }
+                        }
                     )
                 }
                 ChessPieceCharacterPickerSection(
-                    selectedSetId = uiState.pieceSetId,
+                    selectedWhiteSetId = uiState.whitePieceSetId,
+                    selectedBlackSetId = uiState.blackPieceSetId,
                     whiteColorCol = uiState.whitePieceColorCol,
                     blackColorCol = uiState.blackPieceColorCol,
                     whiteCustomArgb = uiState.whitePieceCustomArgb,
                     blackCustomArgb = uiState.blackPieceCustomArgb,
                     palette = uiState.activeBoardPalette,
-                    onSelectPieceSet = onSelectPieceSet,
+                    editTarget = pieceEditTarget,
+                    onChangeEditTarget = { pieceEditTarget = it },
+                    onSelectPieceSet = { setId ->
+                        when (pieceEditTarget) {
+                            PieceTeamEditTarget.WHITE -> onSelectWhitePieceSet(setId)
+                            PieceTeamEditTarget.BLACK -> onSelectBlackPieceSet(setId)
+                            PieceTeamEditTarget.BOTH -> onSelectPieceSet(setId)
+                        }
+                    },
                     onUpdateWhiteCustomColor = onUpdateWhiteCustomColor,
                     onUpdateBlackCustomColor = onUpdateBlackCustomColor
                 )

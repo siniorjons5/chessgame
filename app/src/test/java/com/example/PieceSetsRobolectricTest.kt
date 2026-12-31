@@ -132,4 +132,20 @@ class PieceSetsRobolectricTest {
         assertEquals(34, trimmed.width)
         assertEquals(54, trimmed.height)
     }
+
+    @Test
+    fun independentWhiteAndBlackPieceSetsResolveWithoutCrossOverwriting() {
+        val mixed = com.example.ui.theme.PieceAppearanceConfig(
+            setId = "viking",
+            whiteSetId = "viking",
+            blackSetId = "egyptian",
+            pieceSet25DId = "wood_25d",
+            whitePieceSet25DId = "wood_25d",
+            blackPieceSet25DId = "minimal_25d"
+        )
+        assertEquals("viking", mixed.setIdFor(com.example.chess.PieceColor.WHITE))
+        assertEquals("egyptian", mixed.setIdFor(com.example.chess.PieceColor.BLACK))
+        assertEquals("wood_25d", mixed.pieceSet25DIdFor(com.example.chess.PieceColor.WHITE))
+        assertEquals("minimal_25d", mixed.pieceSet25DIdFor(com.example.chess.PieceColor.BLACK))
+    }
 }

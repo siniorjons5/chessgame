@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.CheckCircle
@@ -27,12 +30,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.chess.ChessPiece
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
@@ -40,8 +45,10 @@ import com.example.ui.theme.AntiqueGold
 import com.example.ui.theme.AntiqueGoldLight
 import com.example.ui.theme.BoardPalette
 import com.example.ui.theme.ChessPieceSets
+import com.example.ui.theme.OnGoldDark
 import com.example.ui.theme.PieceSet25DDefinition
 import com.example.ui.theme.PieceSets25D
+import com.example.ui.theme.PieceTeamEditTarget
 import com.example.ui.theme.WalnutContainer
 import com.example.ui.theme.WalnutElevated
 import com.example.ui.theme.WalnutOutline
@@ -50,20 +57,117 @@ import com.example.ui.theme.WarmIvory
 import com.example.ui.theme.WarmIvoryMuted
 
 /**
+ * Shared 3-way target bar ("فقط سفید" / "فقط سیاه" / "هر دو") so users can customize
+ * White and Black piece types independently or together without accidental cross-changes.
+ */
+@Composable
+fun PieceTeamTargetSelector(
+    editTarget: PieceTeamEditTarget,
+    onSelectTarget: (PieceTeamEditTarget) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val options = listOf(
+                Triple(PieceTeamEditTarget.WHITE, "فقط سفید", Color(0xFFF3E2C5)),
+                Triple(PieceTeamEditTarget.BLACK, "فقط سیاه", Color(0xFF1F1915)),
+                Triple(PieceTeamEditTarget.BOTH, "هر دو", AntiqueGold)
+            )
+            options.forEach { (target, label, dotColor) ->
+                val isSelected = editTarget == target
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) WalnutContainer else WalnutElevated)
+                        .border(
+                            width = if (isSelected) 1.6.dp else 1.dp,
+                            color = if (isSelected) AntiqueGold else WalnutOutline.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelectTarget(target) }
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .testTag("piece_target_${target.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (target == PieceTeamEditTarget.BOTH) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFFF3E2C5), Color(0xFF231C18))
+                                    )
+                                )
+                                .border(1.dp, AntiqueGold, CircleShape)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                                .border(
+                                    width = 1.2.dp,
+                                    color = if (target == PieceTeamEditTarget.WHITE) AntiqueGold else WarmIvoryMuted,
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) AntiqueGoldLight else WarmIvory,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Text(
+            text = when (editTarget) {
+                PieceTeamEditTarget.WHITE -> "با انتخاب هر طرح، فقط مهره‌های سفید تغییر می‌کنند"
+                PieceTeamEditTarget.BLACK -> "با انتخاب هر طرح، فقط مهره‌های سیاه تغییر می‌کنند"
+                PieceTeamEditTarget.BOTH -> "با انتخاب هر طرح، هر دو تیم سفید و سیاه تغییر می‌کنند"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = AntiqueGoldLight.copy(alpha = 0.9f)
+        )
+    }
+}
+
+/**
  * 2x2 selector card displaying all 4 uploaded 2.5D chess piece sets with live
- * White/Black previews (King, Queen/Knight, Pawn). Selecting any card activates
- * that 2.5D set on all 2.5D boards immediately.
+ * White/Black previews (King, Queen/Knight, Pawn). Selecting any card applies
+ * to White, Black, or Both depending on [editTarget].
  */
 @Composable
 fun PieceSets25DPickerCard(
-    selected25DSetId: String,
-    active2DSetId: String,
+    selectedWhite25DSetId: String,
+    selectedBlack25DSetId: String,
+    activeWhite2DSetId: String,
+    activeBlack2DSetId: String,
     palette: BoardPalette,
+    editTarget: PieceTeamEditTarget,
+    onChangeEditTarget: (PieceTeamEditTarget) -> Unit,
     onSelect25DSet: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val normalizedSelected = PieceSets25D.normalizeId(selected25DSetId)
-    val isUsing25DSet = active2DSetId == ChessPieceSets.CLASSIC_ID
+    val normWhite25D = PieceSets25D.normalizeId(selectedWhite25DSetId)
+    val normBlack25D = PieceSets25D.normalizeId(selectedBlack25DSetId)
+    val whiteUses25D = activeWhite2DSetId == ChessPieceSets.CLASSIC_ID
+    val blackUses25D = activeBlack2DSetId == ChessPieceSets.CLASSIC_ID
 
     Surface(
         color = WalnutSurface,
@@ -91,12 +195,19 @@ fun PieceSets25DPickerCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "۴ مجموعه کامل ۲.۵ بعدی با فریم‌های انیمیشن واقعی هنگام لمس مهره",
+                        text = "۴ مجموعه کامل ۲.۵ بعدی با قابلیت انتخاب جداگانه برای سفید و سیاه",
                         style = MaterialTheme.typography.bodySmall,
                         color = WarmIvoryMuted
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            PieceTeamTargetSelector(
+                editTarget = editTarget,
+                onSelectTarget = onChangeEditTarget
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -108,9 +219,12 @@ fun PieceSets25DPickerCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         pair.forEach { setDef ->
+                            val isWhiteSelected = whiteUses25D && setDef.id == normWhite25D
+                            val isBlackSelected = blackUses25D && setDef.id == normBlack25D
                             PieceSet25DCard(
                                 setDef = setDef,
-                                selected = isUsing25DSet && setDef.id == normalizedSelected,
+                                selectedForWhite = isWhiteSelected,
+                                selectedForBlack = isBlackSelected,
                                 palette = palette,
                                 onClick = { onSelect25DSet(setDef.id) },
                                 modifier = Modifier.weight(1f)
@@ -129,11 +243,13 @@ fun PieceSets25DPickerCard(
 @Composable
 private fun PieceSet25DCard(
     setDef: PieceSet25DDefinition,
-    selected: Boolean,
+    selectedForWhite: Boolean,
+    selectedForBlack: Boolean,
     palette: BoardPalette,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val selectedAny = selectedForWhite || selectedForBlack
     val previewPieces = remember {
         listOf(
             ChessPiece(PieceType.KING, PieceColor.WHITE),
@@ -146,10 +262,10 @@ private fun PieceSet25DCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) WalnutContainer else WalnutElevated)
+            .background(if (selectedAny) WalnutContainer else WalnutElevated)
             .border(
-                width = if (selected) 1.6.dp else 1.dp,
-                color = if (selected) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
+                width = if (selectedAny) 1.6.dp else 1.dp,
+                color = if (selectedAny) AntiqueGold else WalnutOutline.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(14.dp)
             )
             .clickable(onClick = onClick)
@@ -189,16 +305,34 @@ private fun PieceSet25DCard(
                     )
                 }
             }
-            if (selected) {
+            if (selectedForWhite && selectedForBlack) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "انتخاب شده",
+                    contentDescription = "انتخاب شده برای هر دو",
                     tint = AntiqueGoldLight,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(4.dp)
                         .size(16.dp)
                 )
+            } else if (selectedAny) {
+                val badgeText = if (selectedForWhite) "سفید" else "سیاه"
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (selectedForWhite) Color(0xFFF3E2C5) else Color(0xFF1A1512))
+                        .border(1.dp, AntiqueGold, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selectedForWhite) OnGoldDark else AntiqueGoldLight
+                    )
+                }
             }
         }
 
@@ -208,7 +342,7 @@ private fun PieceSet25DCard(
             text = setDef.titleFa,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = if (selected) AntiqueGoldLight else WarmIvory,
+            color = if (selectedAny) AntiqueGoldLight else WarmIvory,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

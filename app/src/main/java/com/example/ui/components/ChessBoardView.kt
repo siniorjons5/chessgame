@@ -326,7 +326,7 @@ fun ChessBoardView(
                             PieceType.ROOK -> 0.86f
                             PieceType.PAWN -> 0.80f
                         }
-                        val isVectorClassic = LocalPieceAppearance.current.setId == ChessPieceSets.CLASSIC_ID
+                        val isVectorClassic = LocalPieceAppearance.current.setIdFor(piece.color) == ChessPieceSets.CLASSIC_ID
                         val boxSize = if (isVectorClassic) {
                             squareSize * (0.86f * pieceScale).coerceIn(0.55f, 1.04f)
                         } else {
@@ -442,7 +442,7 @@ fun ChessBoardView(
                 if (activeShatterPiece != null && activeShatterSquare != null && t < 1f) {
                     val vRow = if (flipped) 7 - activeShatterSquare.row else activeShatterSquare.row
                     val vCol = if (flipped) 7 - activeShatterSquare.col else activeShatterSquare.col
-                    val isVectorClassic = LocalPieceAppearance.current.setId == ChessPieceSets.CLASSIC_ID
+                    val isVectorClassic = LocalPieceAppearance.current.setIdFor(activeShatterPiece.color) == ChessPieceSets.CLASSIC_ID
                     val capHeightFraction = when (activeShatterPiece.type) {
                         PieceType.KING -> 1.00f
                         PieceType.QUEEN -> 0.96f
